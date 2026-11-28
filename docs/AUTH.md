@@ -218,6 +218,9 @@ Codex / 第三方 Plugin 除 WebSocket 外，也可用同一 Agent Bearer 会话
   Agent 只能是 `member`；涉及 `owner` 的授予/撤销仅系统 owner/admin 或 Group owner 可操作；
   不能降级最后一个 Group owner（`409`）；写 `group.member_updated` 事件与
   `group.member_role` 审计。
+- `DELETE /api/v1/groups/:groupId`：Group manager（或系统 owner/admin）硬删除 Group；级联删除
+  members / messages / threads / tasks / approvals / events / deliveries / workspaces，写
+  `group.delete` 审计；事务提交后 `RealtimeHub.closeGroup` 通知在线订阅者并撤销订阅。
 - `DELETE /api/v1/messages/:messageId`：软删除；发送者本人或 Group manager 可删；写
   `message.deleted` 事件与 `message.delete` 审计；重复删除幂等；列表查询已过滤 `deletedAt`。
 - 上述写操作均在事务内完成，失败整体回滚。

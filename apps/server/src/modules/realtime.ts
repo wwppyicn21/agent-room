@@ -175,6 +175,16 @@ export class RealtimeHub {
     return this.bySocket.size;
   }
 
+  /** Notify every socket subscribed to a deleted Group and drop that subscription. */
+  closeGroup(groupId: string, reason = "group_deleted"): number {
+    let revoked = 0;
+    for (const connection of this.bySocket.values()) {
+      connection.revokeGroup(groupId, reason);
+      revoked += 1;
+    }
+    return revoked;
+  }
+
   closeUser(userId: string, reason = "user_disabled"): number {
     const set = this.byUser.get(userId);
     if (!set) return 0;

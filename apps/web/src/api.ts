@@ -28,6 +28,7 @@ export interface Group {
   name: string;
   description: string | null;
   status: "active" | "archived";
+  memberRole?: "owner" | "admin" | "member" | "readonly";
   participationMode: "all" | "mention" | "disabled";
   allowAgentMessages: boolean;
   maxHops: number;
@@ -322,6 +323,10 @@ export class ApiClient {
 
   createGroup(body: { name: string; description?: string }): Promise<{ group: Group }> {
     return this.post("/api/v1/groups", body);
+  }
+
+  deleteGroup(groupId: string): Promise<void> {
+    return this.delete(`/api/v1/groups/${groupId}`);
   }
 
   getGroup(groupId: string): Promise<{ group: Group }> {

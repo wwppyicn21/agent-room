@@ -4,6 +4,7 @@ import type { RoomContext } from "../modules/context.js";
 import {
   addMember,
   createGroup,
+  deleteGroup,
   findAgent,
   findUser,
   getGroup,
@@ -246,6 +247,13 @@ export function registerRoomRoutes(app: FastifyInstance, deps: RoomRouteDependen
         settings: body.settings,
       }),
     };
+  });
+
+  app.delete("/api/v1/groups/:groupId", async (request, reply) => {
+    const actor = actorOf(request);
+    const { groupId } = params<{ groupId: string }>(request);
+    deleteGroup(ctx, { groupId, actorUserId: actor.id });
+    reply.code(204);
   });
 
   app.get("/api/v1/groups/:groupId/members", async (request) => {

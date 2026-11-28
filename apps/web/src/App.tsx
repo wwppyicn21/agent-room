@@ -120,6 +120,30 @@ export function App() {
     setGroupId(null);
   };
 
+  const canDeleteGroup = (item: Group): boolean =>
+    item.memberRole === "owner" ||
+    item.memberRole === "admin" ||
+    me?.user.role === "owner" ||
+    me?.user.role === "admin";
+
+  const removeGroup = async (item: Group) => {
+    if (
+      !window.confirm(
+        `删除群组「${item.name}」？消息、Thread、Task 与投递记录都会删除，且不可恢复。`,
+      )
+    ) {
+      return;
+    }
+    setError("");
+    try {
+      await api.deleteGroup(item.id);
+      await loadGroups();
+      notify("群组已删除");
+    } catch (err) {
+      onError(err);
+    }
+  };
+
   const createGroup = async () => {
     if (!groupName.trim()) return;
     setError("");
@@ -214,19 +238,33 @@ export function App() {
         <h3 className="small muted">群组</h3>
         <div className="group-list">
           {groups.map((item) => (
-            <button
-              key={item.id}
-              className={`group-item ${item.id === groupId ? "active" : ""}`}
-              onClick={() => {
-                setGroupId(item.id);
-                localStorage.setItem(STORAGE_GROUP, item.id);
-              }}
-            >
-              {item.name}
-              <span className="sub">
-                {item.participationMode} · {item.status}
-              </span>
-            </button>
+            <div key={item.id} className={`group-item ${item.id === groupId ? "active" : ""}`}>
+              <button
+                className="group-select"
+                onClick={() => {
+                  setGroupId(item.id);
+                  localStorage.setItem(STORAGE_GROUP, item.id);
+                }}
+              >
+                {item.name}
+                <span className="sub">
+                  {item.participationMode} · {item.status}
+                </span>
+              </button>
+              {canDeleteGroup(item) ? (
+                <button
+                  className="group-delete"
+                  title="删除群组"
+                  aria-label={`删除群组 ${item.name}`}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    void removeGroup(item);
+                  }}
+                >
+                  删除
+                </button>
+              ) : null}
+            </div>
           ))}
           {groups.length === 0 && <p className="muted small">还没有群组</p>}
         </div>

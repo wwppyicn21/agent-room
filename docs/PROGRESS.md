@@ -1134,3 +1134,10 @@ M6 卸载/更新验收、M7、M9。
 - **bundle 启用**：profile 仅有依赖/override 时 Settings 不会出现配置；通过 `plugin_manager set_bundle @room/dsh-plugin enabled=true` 启用后 `Config.listConfigs` 出现 `include:agent-room`。
 
 测试与实机：`adapters/dsh-plugin/test/config.test.ts` 3 例、bridge 39 例；实机侧边栏 Plugins → Agent Room 详情页可加载/保存，label 修改写入 `cordis.patch.yml` 且 Agent 保持 online。全量 `pnpm test` 51 files / 363 tests、E2E 10、lint/typecheck/format/build 全过。
+
+
+## 群组删除（2026-11-28）
+
+- 服务端新增 `DELETE /api/v1/groups/:groupId`：仅 Group owner/admin 或系统 owner/admin；事务内硬删除 Group 并级联 members/messages/threads/tasks/approvals/events/deliveries/workspaces，写 `group.delete` 审计；提交后 `RealtimeHub.closeGroup` 撤销在线订阅并推送 `group_deleted`。
+- `GET /api/v1/groups` 返回当前用户在群内的 `memberRole`；Web 群组行在 owner/admin 时显示「删除」，二次确认后调用删除接口并刷新列表。
+- 测试：`apps/server/test/group-delete.test.ts` 5 例（级联、普通成员 403、系统管理员、实时撤销、未知群组）；E2E 新增「deletes a group after confirmation」；全量 52 files / 368 tests、E2E 11。

@@ -163,6 +163,11 @@ paths:
       responses:
         "200": { description: Updated group }
         "403": { $ref: "#/components/responses/Error" }
+    delete:
+      summary: Delete a group and its messages, threads, tasks and deliveries (group manager)
+      responses:
+        "204": { description: Deleted }
+        "403": { $ref: "#/components/responses/Error" }
   /api/v1/groups/{groupId}/member-candidates:
     parameters:
       - $ref: "#/components/parameters/groupId"
@@ -914,6 +919,7 @@ components:
         name: { type: string }
         description: { type: string, nullable: true }
         status: { type: string, enum: [active, archived] }
+        memberRole: { type: string, enum: [owner, admin, member, readonly] }
         participationMode: { type: string, enum: [all, mention, disabled] }
         allowAgentMessages: { type: boolean }
         maxHops: { type: integer }

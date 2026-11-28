@@ -102,21 +102,23 @@ export function getGroup(ctx: RoomContext, groupId: string): GroupRow {
   return requireGroup(ctx.db, groupId);
 }
 
+export type UserGroupRow = GroupRow & { memberRole: GroupMemberRow["memberRole"] };
+
 export function listGroupsForUser(
   ctx: RoomContext,
   input: { userId: string; limit?: number },
-): GroupRow[] {
+): UserGroupRow[] {
   requireUser(ctx.db, input.userId);
   const limit = Math.min(Math.max(input.limit ?? 50, 1), 200);
   return ctx.db
-    .select({ group: groups })
+    .select({ group: groups, memberRole: groupMembers.memberRole })
     .from(groupMembers)
     .innerJoin(groups, eq(groups.id, groupMembers.groupId))
     .where(and(eq(groupMembers.memberType, "user"), eq(groupMembers.memberId, input.userId)))
     .orderBy(desc(groups.createdAt))
     .limit(limit)
     .all()
-    .map((row) => row.group);
+    .map((row) => ({ ...row.group, memberRole: row.memberRole }));
 }
 
 export function listGroupsForAgent(
@@ -524,6 +526,27 @@ export function findAgent(ctx: RoomContext, agentId: string) {
 
 export function findUser(ctx: RoomContext, userId: string) {
   return ctx.db.select().from(users).where(eq(users.id, userId)).get();
+}
+
+export function deleteGroup(
+  ctx: RoomContext,
+  input: { groupId: string; actorUserId: string },
+): void {
+  requireGroupManager(ctx.db, input.groupId, { type: "user", id: input.actorUserId });
+  const now = ctx.now();
+  ctx.db.transaction(() => {
+    const result = ctx.db.delete(groups).where(eq(groups.id, input.groupId)).run();
+    if (result.changes !== 1) throw new NotFoundError(`group ${input.groupId} not found`);
+    recordAudit(ctx.db, {
+      actorType: "user",
+      actorId: input.actorUserId,
+      action: "group.delete",
+      targetType: "group",
+      targetId: input.groupId,
+      createdAt: now,
+    });
+  });
+  ctx.realtime?.closeGroup(input.groupId);
 }
 
 export function updateGroup(

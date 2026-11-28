@@ -49,6 +49,15 @@ test("logs in and lists the groups the user may access", async ({ page, request 
   await expect(page.locator(".group-item", { hasText: group.name })).toBeVisible();
 });
 
+test("deletes a group after confirmation", async ({ page, request }) => {
+  const group = await createGroup(request);
+  await login(page);
+  await page.locator(".group-item", { hasText: group.name }).hover();
+  page.once("dialog", (dialog) => void dialog.accept());
+  await page.getByRole("button", { name: `删除群组 ${group.name}` }).click();
+  await expect(page.locator(".group-item", { hasText: group.name })).toHaveCount(0);
+});
+
 test("sends a message and shows it once after the realtime echo", async ({ page, request }) => {
   const group = await createGroup(request);
   await login(page);

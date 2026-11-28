@@ -106,13 +106,39 @@ h3 {
   overflow: auto;
 }
 .group-item {
-  text-align: left;
+  display: flex;
+  align-items: stretch;
   background: transparent;
   border: 1px solid transparent;
   color: var(--text);
-  padding: 9px 10px;
   border-radius: 8px;
+}
+.group-select {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+  background: transparent;
+  border: 0;
+  color: inherit;
+  padding: 9px 10px;
   cursor: pointer;
+  font: inherit;
+}
+.group-delete {
+  background: transparent;
+  border: 0;
+  color: var(--muted);
+  padding: 0 9px;
+  cursor: pointer;
+  font-size: 11px;
+  opacity: 0;
+}
+.group-item:hover .group-delete,
+.group-delete:focus-visible {
+  opacity: 1;
+}
+.group-delete:hover {
+  color: #e5484d;
 }
 .group-item:hover {
   background: var(--panel-2);
