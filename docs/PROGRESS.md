@@ -1150,3 +1150,11 @@ M6 卸载/更新验收、M7、M9。
 - 测试：`apps/server/test/skills.test.ts` 6 例（创建/读取/事件审计、manager 权限、同群唯一/跨群同名、分配校验/幂等、跨群读取、删除级联）；E2E「creates, filters and deletes a skill from the Skill Center」。
 - 全量：53 files / 374 tests、E2E 14；lint/typecheck/format/build 通过。
 - 偏差：未实现旧版的全局 Skill 市场、跨 Group 共享、执行时自动注入；Skill 只是 Group 级可复用指令库。
+
+## 插件公钥、默认工作区自动映射与 @ 定向（2026-11-28）
+
+- **公钥展示/复制**：插件启动时把本地 Ed25519 公钥幂等写入 profile patch 的 `publicKey`（块标量），写入后通过 `hmr.runExclusive(() => hmr.reconcileProfile())` 重载 entry；插件详情页 Identity 卡片只读展示、Copy 可用。实测删除 `publicKey` 后重载插件会自动写回，Agent 保持 online。
+- **默认工作区自动映射**：新增 `defaultWorkspace`（volatile）与 `autoMapNewGroups`（默认 true）；未映射 Group 的首条消息调用 `sessionController.create({ cwd })`，把 `groupId → sessionId` 以 label `auto` 持久化到 `deliveries.json` 的 `mappings`（StoreFile v3，兼容 v1/v2），再投递 Prompt。实测新群 `grp_7526a82b2cb34e47ab88cdf89d2d0caf` 自动映射到 `session-634d1fa3-56ff-4486-bc03-3384b82111a1` 并收到 `pong`。
+- **@ 定向**：消息中出现任一 Agent 的 `@displayName` 时，无论 `participationMode=all` 还是 `mention`，都只向被提到的在线 Agent 投递；被提到但离线时零投递，不回落到全员；只 @ 人类不缩小 fan-out。运行中 8787 实测 `@test` 只有 test Agent 回复。
+- **测试**：participation 30 例（新增 3 例 @ 定向）、plugin 52 例（bridge 42、store 6、config 3、integration 1）；全量 53 files / 380 tests。
+- **未完成**：回复链的进一步收敛只给出方案，未改代码；见本轮回复。

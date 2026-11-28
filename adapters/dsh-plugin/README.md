@@ -30,11 +30,19 @@ groups:
     label: ops
 ```
 
-Session 必须已存在；插件不会创建 Session。两个 Group 不得共享同一个 Session。
+显式映射要求 Session 已存在；两个 Group 不得共享同一个 Session。启用自动映射后，未映射
+Group 的首条消息会在默认工作区创建 Session 并写回映射。
 
 ## 设置页
 
 安装 bundle 并在 DSH 中启用后，打开侧边栏 **Plugins → Agent Room**，配置表单位于该插件详情页底部。
-页面可编辑 `roomBaseUrl` 与 Group→Session 映射（增删行、校验 groupId/sessionId 唯一）。
-这两个字段是 volatile：保存后插件不重启，`RoomBridge` 每秒读取新配置并应用；Room URL
-变化时自动重连。其余字段通过 profile patch 配置，修改后重启插件生效。
+
+- **Identity**：插件启动时把本地 Ed25519 公钥写入 profile patch 的 `publicKey`（只写一次），
+  页面只读展示并支持 Copy；私钥不写入配置、日志或 Git。
+- **Default workspace / Auto-map new groups**：默认工作区用于自动创建 Session；开启自动映射后，
+  未映射 Group 的首条消息会调用 `sessionController.create({ cwd })`，把 `groupId → sessionId`
+  写入 `deliveries.json`（label `auto`），再投递 Prompt。
+- **Groups**：显式 Group→Session 映射（增删行、校验 groupId/sessionId 唯一）。
+- `roomBaseUrl`、`groups`、`publicKey`、`defaultWorkspace`、`autoMapNewGroups` 是 volatile：
+  保存后插件不重启，`RoomBridge` 每秒读取新配置并应用；Room URL 变化时自动重连。
+  其余字段通过 profile patch 配置，修改后重启插件生效。

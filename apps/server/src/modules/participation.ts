@@ -130,10 +130,17 @@ export function decideParticipation(
   );
   if (candidates.length === 0) return none("no_online_agents");
 
-  if (group.participationMode === "mention") {
-    const mentioned = candidates.filter((agent) => mentions(message.content, agent.displayName));
-    if (mentioned.length === 0) return none("no_mentions");
-    candidates = mentioned;
+  // An explicit @agent mention narrows this message to the mentioned agents,
+  // even in "all" mode: a message addressed to A must not trigger B.
+  const mentioned = members.filter(
+    (agent) => agent.status !== "disabled" && mentions(message.content, agent.displayName),
+  );
+  if (mentioned.length > 0) {
+    const allowed = new Set(mentioned.map((agent) => agent.id));
+    candidates = candidates.filter((agent) => allowed.has(agent.id));
+    if (candidates.length === 0) return none("no_mentions");
+  } else if (group.participationMode === "mention") {
+    return none("no_mentions");
   }
 
   return { agentIds: candidates.map((agent) => agent.id), reason: "delivered" };

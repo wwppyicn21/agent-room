@@ -115,6 +115,38 @@ describe("AI participation engine", () => {
     expect(deliveredAgentIds(groupId)).toEqual([a, b].sort());
   });
 
+  it("delivers an @mentioned message only to the mentioned agents in all mode", () => {
+    const { groupId, a } = setup();
+    postMessage(room.ctx, {
+      groupId,
+      actor: { type: "user", id: owner },
+      content: "@AgentA please answer this",
+    });
+    expect(deliveredAgentIds(groupId)).toEqual([a]);
+  });
+
+  it("does not fall back to other agents when the mentioned agent is offline", () => {
+    const { groupId } = setup();
+    const offline = seedAgent(room.ctx, owner, "AgentC");
+    addMember(room.ctx, { groupId, actorUserId: owner, memberType: "agent", memberId: offline });
+    postMessage(room.ctx, {
+      groupId,
+      actor: { type: "user", id: owner },
+      content: "@AgentC are you there?",
+    });
+    expect(deliveredAgentIds(groupId)).toEqual([]);
+  });
+
+  it("keeps the full fan-out when the mention is not an agent", () => {
+    const { groupId, a, b } = setup();
+    postMessage(room.ctx, {
+      groupId,
+      actor: { type: "user", id: owner },
+      content: "@owner this one is for the humans",
+    });
+    expect(deliveredAgentIds(groupId)).toEqual([a, b].sort());
+  });
+
   it("honours mention mode and ignores unmentioned agents", () => {
     const { groupId, b } = setup({ participationMode: "mention" });
     postMessage(room.ctx, {

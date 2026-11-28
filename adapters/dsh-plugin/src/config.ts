@@ -25,6 +25,12 @@ export const Config = z.object({
   dataDir: z.string().default(""),
   /** Explicit group -> session mappings. Empty disables message bridging. */
   groups: z.array(groupMappingSchema).default([]).volatile(),
+  /** Public half of the local Ed25519 key, shown read-only in the settings form. */
+  publicKey: z.string().default("").volatile(),
+  /** Workspace path used to create a Session when a new group first speaks. */
+  defaultWorkspace: z.string().default("").volatile(),
+  /** Create and persist a mapping on the first message of an unmapped group. */
+  autoMapNewGroups: z.boolean().default(true).volatile(),
   /** Hard cap for one Room reply. */
   maxReplyChars: z.number().step(1).min(200).max(100_000).default(8_000),
   /** How long to wait for a turn to end before forgetting its pending reply. */
@@ -41,6 +47,9 @@ export type PluginConfig = {
   agentKeyPath: string;
   dataDir: string;
   groups: { groupId: string; sessionId: string; label: string }[];
+  publicKey: string;
+  defaultWorkspace: string;
+  autoMapNewGroups: boolean;
   maxReplyChars: number;
   turnTimeoutMs: number;
   replyPrefix: string;
@@ -72,6 +81,11 @@ export function resolvePluginConfig(config: Partial<PluginConfig>): PluginConfig
     roomBaseUrl: unwrap(source.roomBaseUrl) ?? "http://127.0.0.1:8787",
     agentKeyPath: config.agentKeyPath ?? "",
     dataDir: config.dataDir ?? "",
+    publicKey: (unwrap(source.publicKey as string | { get(): string } | undefined) ?? "").trim(),
+    defaultWorkspace: (
+      unwrap(source.defaultWorkspace as string | { get(): string } | undefined) ?? ""
+    ).trim(),
+    autoMapNewGroups: config.autoMapNewGroups ?? true,
     groups: groups.map((group) => ({
       groupId: group.groupId,
       sessionId: group.sessionId,

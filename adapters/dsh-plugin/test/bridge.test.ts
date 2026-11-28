@@ -75,10 +75,12 @@ interface Harness {
   recover: (tasks: AgentTaskView[]) => void;
   emit: (sessionId: string, event: DshSessionEvent) => void;
   controller: {
+    create: ReturnType<typeof vi.fn>;
     prompt: ReturnType<typeof vi.fn>;
     cancel: ReturnType<typeof vi.fn>;
     resolveAgent: ReturnType<typeof vi.fn>;
   };
+  publishedPublicKeys: string[];
   temp: string;
 }
 
@@ -90,6 +92,10 @@ function makeHarness(
     resolveAgentError?: boolean;
     turnTimeoutMs?: number;
     connectDelayMs?: number;
+    defaultWorkspace?: string;
+    autoMapNewGroups?: boolean;
+    publicKey?: string;
+    createSessionId?: string;
   } = {},
 ): Harness {
   const temp = options.temp ?? mkdtempSync(join(tmpdir(), "room-dsh-plugin-"));
@@ -97,6 +103,7 @@ function makeHarness(
   const cancels: Harness["cancels"] = [];
   const listeners: ((session: { id: string }, event: DshSessionEvent) => void)[] = [];
   const controller = {
+    create: vi.fn(async () => ({ sessionId: options.createSessionId ?? "ses_auto" })),
     prompt: vi.fn(async (request: (typeof prompts)[number]) => {
       prompts.push(request);
       return { accepted: true as const };
@@ -111,6 +118,7 @@ function makeHarness(
     ),
   };
   const readSession = options.readSession ?? (async () => ({ id: "ok" }));
+  const publishedPublicKeys: string[] = [];
   const client = new FakeClient();
   client.connectDelayMs = options.connectDelayMs ?? 0;
   const ctx: DshContextLike = {
@@ -134,6 +142,13 @@ function makeHarness(
       dataDir: temp,
       groups: groups.map((group) => ({ ...group, label: group.label ?? "" })),
       ...(options.turnTimeoutMs === undefined ? {} : { turnTimeoutMs: options.turnTimeoutMs }),
+      ...(options.defaultWorkspace === undefined
+        ? {}
+        : { defaultWorkspace: options.defaultWorkspace }),
+      ...(options.autoMapNewGroups === undefined
+        ? {}
+        : { autoMapNewGroups: options.autoMapNewGroups }),
+      ...(options.publicKey === undefined ? {} : { publicKey: options.publicKey }),
     },
     {
       ctx,
@@ -142,6 +157,7 @@ function makeHarness(
         return client;
       },
       readSession,
+      publishPublicKey: (publicKey) => publishedPublicKeys.push(publicKey),
     },
   );
   const onEvent = () => {
@@ -154,6 +170,7 @@ function makeHarness(
     prompts,
     cancels,
     controller,
+    publishedPublicKeys,
     temp,
     deliver: async (event) => {
       await onEvent()(event, { deliveryId: event.eventId, attempt: 1 });
@@ -503,7 +520,7 @@ describe("config, keys and delivery store", () => {
     await reloaded.load();
     expect(reloaded.state("evd_1")).toBe("completed");
     expect(reloaded.get("evd_2")?.error).toBe("no mapping");
-    expect(JSON.parse(readFileSync(path, "utf8")).version).toBe(2);
+    expect(JSON.parse(readFileSync(path, "utf8")).version).toBe(3);
     writeFileSync(path, "{bad json");
     await expect(new DeliveryStore(path).load()).rejects.toThrow();
   });
@@ -693,6 +710,49 @@ describe("DSH plugin turn recovery", () => {
 });
 
 describe("P0 turn isolation and reply ACK", () => {
+  it("creates and persists a session for an unmapped group in the default workspace", async () => {
+    const temp = mkdtempSync(join(tmpdir(), "room-dsh-plugin-"));
+    const harness = makeHarness([], { temp, defaultWorkspace: "/tmp/workspace-a" });
+    await harness.bridge.start();
+    await waitFor(() => harness.client.connected);
+
+    await harness.deliver(messageEvent({ groupId: "grp_new" }));
+
+    expect(harness.controller.create).toHaveBeenCalledWith({ cwd: "/tmp/workspace-a" });
+    expect(harness.prompts[0]?.sessionId).toBe("ses_auto");
+    expect(harness.bridge.deliveryStore.getMappings()).toMatchObject([
+      { groupId: "grp_new", sessionId: "ses_auto", label: "auto" },
+    ]);
+    await harness.bridge.stop();
+
+    const restarted = makeHarness([], { temp, defaultWorkspace: "/tmp/workspace-a" });
+    await restarted.bridge.start();
+    await waitFor(() => restarted.client.connected);
+    await restarted.deliver(messageEvent({ eventId: "evd_2", groupId: "grp_new" }));
+    expect(restarted.controller.create).not.toHaveBeenCalled();
+    expect(restarted.prompts[0]?.sessionId).toBe("ses_auto");
+    await restarted.bridge.stop();
+  });
+
+  it("does not auto-create a session without a default workspace", async () => {
+    const harness = makeHarness([], { autoMapNewGroups: true });
+    await harness.bridge.start();
+    await waitFor(() => harness.client.connected);
+    await harness.deliver(messageEvent({ groupId: "grp_unmapped" }));
+    expect(harness.controller.create).not.toHaveBeenCalled();
+    expect(harness.bridge.deliveryStore.state("evd_1")).toBe("failed");
+    await harness.bridge.stop();
+  });
+
+  it("publishes the local public key when the config does not have it yet", async () => {
+    const harness = makeHarness([{ groupId: "grp_a", sessionId: "ses_a" }], { publicKey: "" });
+    await harness.bridge.start();
+    await waitFor(() => harness.client.connected);
+    expect(harness.publishedPublicKeys).toHaveLength(1);
+    expect(harness.publishedPublicKeys[0]).toContain("BEGIN PUBLIC KEY");
+    await harness.bridge.stop();
+  });
+
   it("ignores a human DSH conversation that is not a Room request", async () => {
     const harness = makeHarness([{ groupId: "grp_a", sessionId: "ses_a" }]);
     await harness.bridge.start();

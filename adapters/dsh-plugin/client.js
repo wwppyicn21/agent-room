@@ -46,6 +46,22 @@ window.__ModuleLoader__.load({
       duplicateGroup: "The same Group ID appears more than once.",
       duplicateSession: "One DSH session cannot serve more than one group.",
       invalidBaseUrl: "The Room server URL must not be empty.",
+      identity: "Identity",
+      publicKey: "Agent public key",
+      publicKeyHint:
+        "Register this key for the agent in Agent Room. It is read-only here and shown so you can copy it.",
+      publicKeyPending:
+        "The plugin has not published its key yet. Restart the plugin once; it will appear here automatically.",
+      copy: "Copy",
+      copied: "Public key copied.",
+      copyFailed: "Could not copy the public key.",
+      autoMapping: "Automatic mapping",
+      autoMappingHint:
+        "When a message arrives for a group without a mapping, create a DSH session in the default workspace and remember it.",
+      defaultWorkspace: "Default workspace path",
+      defaultWorkspaceHint:
+        "Absolute path used as the new session cwd. Leave empty to disable automatic session creation.",
+      autoMap: "Create a session automatically for a new group",
     };
     const zh = {
       tab: "Agent Room",
@@ -77,6 +93,18 @@ window.__ModuleLoader__.load({
       duplicateGroup: "同一个群组 ID 出现了多次。",
       duplicateSession: "同一个 DSH 会话不能服务多个群组。",
       invalidBaseUrl: "Room 服务地址不能为空。",
+      identity: "身份",
+      publicKey: "Agent 公钥",
+      publicKeyHint: "在 Agent Room 中为该 Agent 登记此公钥。此处只读展示，方便复制。",
+      publicKeyPending: "插件尚未发布公钥。重启一次插件后会自动显示在这里。",
+      copy: "复制",
+      copied: "公钥已复制。",
+      copyFailed: "复制公钥失败。",
+      autoMapping: "自动映射",
+      autoMappingHint: "当未映射的群组收到消息时，在默认工作区创建 DSH 会话并记住该映射。",
+      defaultWorkspace: "默认工作区路径",
+      defaultWorkspaceHint: "作为新会话 cwd 的绝对路径。留空则关闭自动创建会话。",
+      autoMap: "新群组首次收到消息时自动创建会话",
     };
 
     function arrayValue(value) {
@@ -128,6 +156,9 @@ window.__ModuleLoader__.load({
         const value = snapshot.value || {};
         setDraft({
           roomBaseUrl: value.roomBaseUrl || "",
+          publicKey: value.publicKey || "",
+          defaultWorkspace: value.defaultWorkspace || "",
+          autoMapNewGroups: value.autoMapNewGroups !== false,
           groups: arrayValue(value.groups).map((group) => ({
             groupId: group.groupId || "",
             sessionId: group.sessionId || "",
@@ -203,6 +234,8 @@ window.__ModuleLoader__.load({
         try {
           const accepted = await form.mutate([
             { op: "set", path: ["roomBaseUrl"], value: baseUrl },
+            { op: "set", path: ["defaultWorkspace"], value: draft.defaultWorkspace.trim() },
+            { op: "set", path: ["autoMapNewGroups"], value: Boolean(draft.autoMapNewGroups) },
             { op: "set", path: ["groups"], value: groups },
           ]);
           if (accepted) setNotice(t("saved"));
@@ -327,6 +360,72 @@ window.__ModuleLoader__.load({
             }),
           ),
           h("p", { style: { margin: "6px 0 0", fontSize: 12, opacity: 0.62 } }, t("baseUrlHint")),
+          h(
+            "label",
+            { style: { display: "block", marginTop: 12 } },
+            h("span", { style: labelStyle }, t("defaultWorkspace")),
+            h("input", {
+              style: inputStyle,
+              value: draft.defaultWorkspace,
+              placeholder: "/data/work/agent-room",
+              disabled: !writable,
+              onChange: (event) =>
+                setDraft((current) => ({ ...current, defaultWorkspace: event.target.value })),
+            }),
+          ),
+          h(
+            "p",
+            { style: { margin: "6px 0 0", fontSize: 12, opacity: 0.62 } },
+            t("defaultWorkspaceHint"),
+          ),
+          h(
+            "label",
+            { style: { display: "flex", gap: 8, alignItems: "center", marginTop: 10 } },
+            h("input", {
+              type: "checkbox",
+              checked: Boolean(draft.autoMapNewGroups),
+              disabled: !writable,
+              onChange: (event) =>
+                setDraft((current) => ({ ...current, autoMapNewGroups: event.target.checked })),
+            }),
+            h("span", { style: { fontSize: 13 } }, t("autoMap")),
+          ),
+        ),
+        h(
+          "section",
+          { style: cardStyle },
+          h("h3", { style: { margin: "0 0 10px", fontSize: 14 } }, t("identity")),
+          h("p", { style: { margin: "0 0 8px", fontSize: 12, opacity: 0.62 } }, t("publicKeyHint")),
+          h("textarea", {
+            readOnly: true,
+            rows: draft.publicKey ? 6 : 2,
+            value: draft.publicKey || t("publicKeyPending"),
+            style: { ...inputStyle, resize: "vertical", fontFamily: "monospace", fontSize: 11 },
+          }),
+          h(
+            "button",
+            {
+              type: "button",
+              disabled: !draft.publicKey,
+              onClick: () => {
+                void window.navigator.clipboard.writeText(draft.publicKey).then(
+                  () => setNotice(t("copied")),
+                  () => setError(t("copyFailed")),
+                );
+              },
+              style: {
+                marginTop: 8,
+                padding: "7px 12px",
+                borderRadius: 6,
+                border: "1px solid color-mix(in srgb, currentColor 22%, transparent)",
+                background: "transparent",
+                color: "inherit",
+                cursor: draft.publicKey ? "pointer" : "not-allowed",
+                opacity: draft.publicKey ? 1 : 0.5,
+              },
+            },
+            t("copy"),
+          ),
         ),
         h(
           "section",
@@ -336,6 +435,11 @@ window.__ModuleLoader__.load({
             "p",
             { style: { margin: "0 0 12px", fontSize: 12, opacity: 0.62, lineHeight: 1.5 } },
             t("forwardingHint"),
+          ),
+          h(
+            "p",
+            { style: { margin: "0 0 12px", fontSize: 12, opacity: 0.62, lineHeight: 1.5 } },
+            t("autoMappingHint"),
           ),
           rows,
           rows.length === 0

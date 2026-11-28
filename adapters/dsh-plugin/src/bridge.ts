@@ -58,6 +58,7 @@ export interface RoomClientLike {
 }
 
 interface SessionControllerLike {
+  create?(request: { cwd?: string; workspaceId?: string }): Promise<{ sessionId: string }>;
   prompt(
     request: {
       requestId: string;
@@ -91,6 +92,8 @@ export interface BridgeDeps {
   createClient?: (options: AgentClientOptions) => RoomClientLike;
   /** Test seam: replace DSH session lookup. */
   readSession?: (sessionId: string) => Promise<unknown>;
+  /** Persist the local public key through the profile config editor. */
+  publishPublicKey?: (publicKey: string) => void;
   now?: () => number;
 }
 
@@ -115,6 +118,10 @@ export class RoomBridge {
   private readonly mappings = new Map<
     string,
     { groupId: string; sessionId: string; label: string }
+  >();
+  private readonly creatingMappings = new Map<
+    string,
+    Promise<{ groupId: string; sessionId: string; label: string }>
   >();
   private readonly validSessions = new Set<string>();
   private readonly pendingBySession = new Map<string, PendingTurn[]>();
@@ -169,17 +176,32 @@ export class RoomBridge {
       return;
     }
     assertMappings(this.config.groups);
-    for (const group of this.config.groups) this.mappings.set(group.groupId, group);
-    if (this.config.groups.length === 0) {
-      this.logger.warn("agent-room: no group -> session mappings configured; bridging is idle");
-    }
     await this.store.load();
     await this.store.prune({ retentionDays: this.config.deliveryRetentionDays });
+    for (const group of this.config.groups) this.mappings.set(group.groupId, group);
+    for (const mapping of this.store.getMappings()) {
+      if (!this.mappings.has(mapping.groupId)) {
+        this.mappings.set(mapping.groupId, {
+          groupId: mapping.groupId,
+          sessionId: mapping.sessionId,
+          label: mapping.label,
+        });
+      }
+    }
+    if (this.mappings.size === 0) {
+      this.logger.warn("agent-room: no group -> session mappings configured; bridging is idle");
+    }
     const keyPath = this.config.agentKeyPath || join(this.dataDirectory, "agent-key.pem");
     this.keys = await ensureAgentKey(keyPath);
     this.logger.info(
       `agent-room: identity fingerprint ${this.keys.fingerprint} (key stored locally)`,
     );
+    const publicKeyPem = this.keys.publicKey.export({ type: "spki", format: "pem" }).toString();
+    if (publicKeyPem.trim() !== this.config.publicKey.trim()) {
+      // The settings page shows the public half; persist it once so it survives
+      // restarts. The write may reload this plugin, so it is fire-and-forget.
+      this.deps.publishPublicKey?.(publicKeyPem);
+    }
     this.disposeSessionEvents = this.deps.ctx.on("session/event", (session, event) =>
       this.handleSessionEvent(session.id, event),
     );
@@ -203,6 +225,15 @@ export class RoomBridge {
     this.config = next;
     this.mappings.clear();
     for (const group of next.groups) this.mappings.set(group.groupId, group);
+    for (const mapping of this.store.getMappings()) {
+      if (!this.mappings.has(mapping.groupId)) {
+        this.mappings.set(mapping.groupId, {
+          groupId: mapping.groupId,
+          sessionId: mapping.sessionId,
+          label: mapping.label,
+        });
+      }
+    }
     if (urlChanged && this.client) {
       this.connected = false;
       const client = this.client;
@@ -334,6 +365,44 @@ export class RoomBridge {
     this.reconnectTimer.unref?.();
   }
 
+  /**
+   * Resolve or create the mapping for a group that has no explicit binding.
+   * The first message of a newly joined group creates a Session in the
+   * configured default workspace and durably records the binding.
+   */
+  private async ensureMapping(
+    groupId: string,
+  ): Promise<{ groupId: string; sessionId: string; label: string } | undefined> {
+    const existing = this.mappings.get(groupId);
+    if (existing) return existing;
+    if (!this.config.autoMapNewGroups || !this.config.defaultWorkspace) return undefined;
+    let pending = this.creatingMappings.get(groupId);
+    if (!pending) {
+      pending = this.createMapping(groupId).finally(() => this.creatingMappings.delete(groupId));
+      this.creatingMappings.set(groupId, pending);
+    }
+    return pending;
+  }
+
+  private async createMapping(
+    groupId: string,
+  ): Promise<{ groupId: string; sessionId: string; label: string }> {
+    const controller = this.deps.ctx.get("sessionController") as SessionControllerLike | undefined;
+    if (!controller?.create) throw new Error("sessionController.create service is unavailable");
+    const created = await controller.create({ cwd: this.config.defaultWorkspace });
+    if (!created?.sessionId) throw new Error("sessionController.create returned no session");
+    const mapping = { groupId, sessionId: created.sessionId, label: "auto" };
+    this.mappings.set(groupId, mapping);
+    await this.store.recordMapping({
+      ...mapping,
+      createdAt: new Date(this.deps.now?.() ?? Date.now()).toISOString(),
+    });
+    this.logger.info(
+      `agent-room: created ${created.sessionId} in ${this.config.defaultWorkspace} for group ${groupId}`,
+    );
+    return mapping;
+  }
+
   private async readSession(sessionId: string): Promise<unknown> {
     if (this.deps.readSession) return this.deps.readSession(sessionId);
     const query = this.deps.ctx.get("sessionQuery") as SessionQueryLike | undefined;
@@ -358,12 +427,23 @@ export class RoomBridge {
     if (senderType === "agent" && this.agentId && senderId === this.agentId) return;
     if (this.store.state(event.eventId) === "completed") return;
     if (this.store.getTurn(event.eventId)?.state === "cancelled") return;
-    const mapping = this.mappings.get(groupId);
+    let mapping = this.mappings.get(groupId);
     if (!mapping) {
-      await this.store.markFailed(event.eventId, `no session mapping for group ${groupId}`);
-      this.lastError = `no session mapping for group ${groupId}`;
-      this.logger.warn(`agent-room: dropping delivery ${event.eventId}: ${this.lastError}`);
-      return;
+      try {
+        mapping = await this.ensureMapping(groupId);
+      } catch (error) {
+        const reason = `cannot create a session for group ${groupId}: ${errorText(error)}`;
+        await this.store.markFailed(event.eventId, reason);
+        this.lastError = reason;
+        this.logger.error(`agent-room: delivery ${event.eventId} failed: ${reason}`);
+        return;
+      }
+      if (!mapping) {
+        await this.store.markFailed(event.eventId, `no session mapping for group ${groupId}`);
+        this.lastError = `no session mapping for group ${groupId}`;
+        this.logger.warn(`agent-room: dropping delivery ${event.eventId}: ${this.lastError}`);
+        return;
+      }
     }
     try {
       await this.readSession(mapping.sessionId);

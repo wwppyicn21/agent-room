@@ -46,6 +46,21 @@ interface StoreFileV2 {
   turns: Record<string, PendingTurnRecord>;
 }
 
+/** Durable auto-created Group -> Session mapping. */
+export interface MappingRecord {
+  groupId: string;
+  sessionId: string;
+  label: string;
+  createdAt: string;
+}
+
+interface StoreFileV3 {
+  version: 3;
+  deliveries: Record<string, DeliveryRecord>;
+  turns: Record<string, PendingTurnRecord>;
+  mappings: Record<string, MappingRecord>;
+}
+
 const TERMINAL_TURN_STATES: ReadonlySet<TurnState> = new Set(["completed", "failed", "cancelled"]);
 
 export function isTerminalTurnState(state: TurnState): boolean {
@@ -64,6 +79,7 @@ export class DeliveryStore {
   private readonly filePath: string;
   private deliveries = new Map<string, DeliveryRecord>();
   private turns = new Map<string, PendingTurnRecord>();
+  private mappings = new Map<string, MappingRecord>();
   private loaded = false;
   private writeChain: Promise<void> = Promise.resolve();
 
@@ -79,8 +95,8 @@ export class DeliveryStore {
     await this.removeStaleTempFiles();
     try {
       const raw = await readFile(this.filePath, "utf8");
-      const parsed = JSON.parse(raw) as StoreFileV1 | StoreFileV2;
-      if (parsed.version !== 1 && parsed.version !== 2) {
+      const parsed = JSON.parse(raw) as StoreFileV1 | StoreFileV2 | StoreFileV3;
+      if (parsed.version !== 1 && parsed.version !== 2 && parsed.version !== 3) {
         throw new Error("unsupported delivery store format");
       }
       if (typeof parsed.deliveries !== "object" || !parsed.deliveries) {
@@ -92,13 +108,22 @@ export class DeliveryStore {
         }
         this.deliveries.set(eventId, record);
       }
-      if (parsed.version === 2) {
+      if (parsed.version === 2 || parsed.version === 3) {
         if (typeof parsed.turns !== "object" || !parsed.turns) {
           throw new Error("unsupported delivery store turn map");
         }
         for (const [eventId, turn] of Object.entries(parsed.turns)) {
           if (!isTurnRecord(turn)) throw new Error(`invalid turn record for ${eventId}`);
           this.turns.set(eventId, turn);
+        }
+      }
+      if (parsed.version === 3) {
+        if (typeof parsed.mappings !== "object" || !parsed.mappings) {
+          throw new Error("unsupported delivery store mapping map");
+        }
+        for (const [groupId, mapping] of Object.entries(parsed.mappings)) {
+          if (!isMappingRecord(mapping)) throw new Error(`invalid mapping record for ${groupId}`);
+          this.mappings.set(groupId, mapping);
         }
       }
     } catch (error) {
@@ -137,6 +162,21 @@ export class DeliveryStore {
     };
     for (const turn of this.turns.values()) counts[turn.state] += 1;
     return counts;
+  }
+
+  getMappings(): MappingRecord[] {
+    return [...this.mappings.values()].sort((a, b) => a.groupId.localeCompare(b.groupId));
+  }
+
+  async recordMapping(mapping: MappingRecord): Promise<void> {
+    this.assertLoaded();
+    this.mappings.set(mapping.groupId, mapping);
+    await this.commit();
+  }
+
+  async removeMapping(groupId: string): Promise<void> {
+    this.assertLoaded();
+    if (this.mappings.delete(groupId)) await this.commit();
   }
 
   listTurns(states?: readonly TurnState[]): PendingTurnRecord[] {
@@ -272,12 +312,15 @@ export class DeliveryStore {
 
   private async persist(): Promise<void> {
     await mkdir(dirname(this.filePath), { recursive: true, mode: 0o700 });
-    const payload: StoreFileV2 = {
-      version: 2,
+    const payload: StoreFileV3 = {
+      version: 3,
       deliveries: Object.fromEntries(
         [...this.deliveries.entries()].sort(([a], [b]) => a.localeCompare(b)),
       ),
       turns: Object.fromEntries([...this.turns.entries()].sort(([a], [b]) => a.localeCompare(b))),
+      mappings: Object.fromEntries(
+        [...this.mappings.entries()].sort(([a], [b]) => a.localeCompare(b)),
+      ),
     };
     const temp = `${this.filePath}.${process.pid}.${randomUUID()}.tmp`;
     try {
@@ -315,6 +358,17 @@ function isDeliveryRecord(value: unknown): value is DeliveryRecord {
     typeof record.attempts === "number" &&
     typeof record.updatedAt === "string" &&
     (record.error === undefined || typeof record.error === "string")
+  );
+}
+
+function isMappingRecord(value: unknown): value is MappingRecord {
+  if (!value || typeof value !== "object") return false;
+  const mapping = value as MappingRecord;
+  return (
+    typeof mapping.groupId === "string" &&
+    typeof mapping.sessionId === "string" &&
+    typeof mapping.label === "string" &&
+    typeof mapping.createdAt === "string"
   );
 }
 
