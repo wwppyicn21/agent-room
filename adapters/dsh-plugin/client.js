@@ -2,11 +2,11 @@
 /**
  * DSH Client half for @room/dsh-plugin.
  *
- * Contributes one tab under Settings -> Plugins where the operator can edit
- * the plugin's own config entry (`include:agent-room`) without touching the
- * profile patch. The tab reads and writes through the client `configForms`
- * service, so validation, revision checks and persistence stay owned by the
- * settings provider.
+ * Contributes a configuration section to the Agent Room plugin's detail page
+ * under Plugins where the operator can edit the plugin's own config entry
+ * (`include:agent-room`) without touching the profile patch. The form reads and
+ * writes through the client `configForms` service, so validation, revision
+ * checks and persistence stay owned by the settings provider.
  */
 window.__ModuleLoader__.load({
   id: "@room/dsh-plugin",
@@ -392,26 +392,30 @@ window.__ModuleLoader__.load({
       );
     }
 
+    function DetailSection(props) {
+      const name = props?.subject?.pkg?.name;
+      if (name !== "@room/dsh-plugin") return null;
+      return h(SettingsPage, props);
+    }
+
     return {
       inject: ["slots", "locale", "configForms"],
       apply(ctx) {
-        const t = ctx.locale.bind(NS);
         ctx.effect(() => ctx.locale.register(NS, { en, zh }), "agent-room settings locale");
         ctx.effect(() => {
           let cancelled = false;
-          let disposeTab;
+          let disposeSection;
           const register = (form, namespaces) => {
-            disposeTab = ctx.slots.inject("settings.plugins.tab", () =>
+            disposeSection = ctx.slots.inject("plugins.detail.section", () =>
               ctx.slots.register(
                 {
-                  name: "settings.plugins.tab",
-                  id: "agent-room",
-                  order: 30,
-                  label: () => t("tab"),
+                  name: "plugins.detail.section",
+                  id: "agent-room-settings",
+                  order: 40,
                   locale: NS,
                   inject: () => ({ form, hooks: { config: form }, namespaces }),
                 },
-                SettingsPage,
+                DetailSection,
               ),
             );
           };
@@ -430,14 +434,14 @@ window.__ModuleLoader__.load({
               try {
                 register(ctx.configForms.get(namespaceOf(ctx.configForms)), namespaces);
               } catch (cause) {
-                ctx.logger?.warn?.("agent-room settings tab unavailable: %s", String(cause));
+                ctx.logger?.warn?.("agent-room detail section unavailable: %s", String(cause));
               }
             });
           return () => {
             cancelled = true;
-            disposeTab?.();
+            disposeSection?.();
           };
-        }, "agent-room settings tab");
+        }, "agent-room plugin detail settings");
       },
     };
   },
