@@ -1371,3 +1371,141 @@ tr:hover td {
   justify-content: flex-end;
   gap: 8px;
 }
+
+.tasks-page {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-height: 0;
+}
+
+.task-board {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(190px, 1fr));
+  gap: 10px;
+  overflow-x: auto;
+  padding-bottom: 2px;
+}
+
+.task-lane {
+  min-height: 220px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.015);
+  display: flex;
+  flex-direction: column;
+}
+
+.task-lane-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border);
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.task-lane-head > span:first-child {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.lane-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+
+.lane-todo {
+  background: #8fa3b5;
+}
+.lane-active {
+  background: var(--accent);
+}
+.lane-review {
+  background: #e9b949;
+}
+.lane-done {
+  background: var(--green);
+}
+.lane-failed {
+  background: var(--red);
+}
+
+.task-count {
+  min-width: 20px;
+  padding: 1px 6px;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.05);
+  text-align: center;
+  font-size: 10px;
+}
+
+.task-lane-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px;
+  overflow-y: auto;
+  max-height: 56vh;
+}
+
+.task-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+  padding: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-radius: 9px;
+  background: var(--panel);
+  color: var(--text);
+  text-align: left;
+}
+
+.task-card:hover {
+  border-color: rgba(89, 215, 242, 0.45);
+  background: rgba(89, 215, 242, 0.06);
+}
+
+.task-card.active {
+  border-color: rgba(89, 215, 242, 0.65);
+  background: rgba(89, 215, 242, 0.1);
+}
+
+.task-card-title {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.task-card-meta {
+  font-size: 10.5px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.task-card-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.task-lane-empty {
+  padding: 18px 0;
+  text-align: center;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.tasks-detail .card:first-child {
+  min-height: 180px;
+}

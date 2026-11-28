@@ -33,7 +33,7 @@ pnpm --filter @room/web build   # 输出 apps/web/dist
 - 输入区：`@Agent` mention chips、大输入框与发送按钮；
 - 底部管理入口：成员 / Agent / 用户 / 设置 / 诊断。
 
-第一阶段只复用现有 API：没有新增 Skill Center、Channel 独立模型或看板拖拽；Task 看板、Skill Center 属于后续阶段。
+第一阶段只复用现有 API：没有新增 Skill Center、Channel 独立模型或看板拖拽。第二档任务看板已加入：Task 按状态分列（待处理 / 进行中 / 等待审批 / 已完成 / 失败取消），卡片点击打开详情与审批；Skill Center 仍属后续阶段。
 
 ## 认证
 

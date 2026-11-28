@@ -255,6 +255,25 @@ test("keeps agent options scoped to the group and rejects cross-group assignment
   expect(denied.status()).toBe(400);
 });
 
+test("groups tasks into status lanes", async ({ page, request }) => {
+  const group = await createGroup(request);
+  const source = await call(request, "POST", `/api/v1/groups/${group.id}/messages`, OWNER, {
+    content: "board source",
+  });
+  const created = await call(request, "POST", `/api/v1/groups/${group.id}/tasks`, OWNER, {
+    sourceMessageId: source.message.id,
+    title: "Board task",
+  });
+  await login(page);
+  await openGroup(page, group.name);
+  await page.getByRole("button", { name: "任务", exact: true }).click();
+  const todo = page.locator(".task-lane").filter({ hasText: "待处理" });
+  const card = todo.locator(".task-card", { hasText: created.task.title });
+  await expect(card).toBeVisible();
+  await card.click();
+  await expect(page.getByRole("heading", { name: created.task.title, exact: true })).toBeVisible();
+});
+
 test("uses the event cursor for realtime replay without gaps or duplicates", async ({
   page,
   request,
