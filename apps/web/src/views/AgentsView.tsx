@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { ApiClient, type Agent, type AgentKey, type MeResponse } from "../api";
-import { Avatar, Button, Card, Empty, Field, TextArea, TextInput } from "../ui";
+import { Avatar, Button, Card, ConfirmDialog, Empty, Field, TextArea, TextInput } from "../ui";
 import { formatTime, shortId, statusLabel } from "../format";
 
 export function AgentsView({
@@ -22,6 +22,7 @@ export function AgentsView({
   const [model, setModel] = useState("");
   const [publicKey, setPublicKey] = useState("");
   const [newKey, setNewKey] = useState("");
+  const [revokeTarget, setRevokeTarget] = useState<AgentKey | null>(null);
   const [busy, setBusy] = useState(false);
   const canAdmin = me.role === "owner" || me.role === "admin";
 
@@ -101,7 +102,7 @@ export function AgentsView({
   };
 
   const revoke = async (key: AgentKey) => {
-    if (!selected || !window.confirm("吊销该密钥并断开连接？")) return;
+    if (!selected) return;
     try {
       await api.revokeAgentKey(selected.id, key.id);
       await loadKeys(selected);
@@ -216,7 +217,7 @@ export function AgentsView({
                     </div>
                   </div>
                   {key.status === "active" && canAdmin && (
-                    <Button variant="danger" onClick={() => void revoke(key)}>
+                    <Button variant="danger" onClick={() => setRevokeTarget(key)}>
                       吊销
                     </Button>
                   )}
@@ -239,6 +240,23 @@ export function AgentsView({
           </Card>
         )}
       </div>
+      <ConfirmDialog
+        open={revokeTarget !== null}
+        title="吊销密钥"
+        description={
+          revokeTarget
+            ? `指纹 ${shortId(revokeTarget.fingerprint)} 将立即失效，使用它的 Agent 会被断开连接。`
+            : undefined
+        }
+        confirmLabel="吊销"
+        danger
+        onCancel={() => setRevokeTarget(null)}
+        onConfirm={() => {
+          const target = revokeTarget;
+          setRevokeTarget(null);
+          if (target) void revoke(target);
+        }}
+      />
     </div>
   );
 }

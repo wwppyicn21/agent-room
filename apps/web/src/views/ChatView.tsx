@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiClient, type Group, type Member, type MeResponse, type Message } from "../api";
 import { RealtimeClient } from "../realtime";
 import { mergeMessages, removeById } from "../state";
-import { Avatar, Button, Empty } from "../ui";
+import { Avatar, Button, ConfirmDialog, Empty } from "../ui";
 import { formatTime } from "../format";
 
 function payloadObject(value: unknown): Record<string, unknown> {
@@ -34,6 +34,7 @@ export function ChatView({ api, me, group, notify, onError, onDebug }: ChatViewP
   const [presence, setPresence] = useState<Set<string>>(new Set());
   const [input, setInput] = useState("");
   const [replyTo, setReplyTo] = useState<Message | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<Message | null>(null);
   const [sending, setSending] = useState(false);
   const [state, setState] = useState<"connecting" | "open" | "closed">("connecting");
   const [connectionError, setConnectionError] = useState<string | null>(null);
@@ -195,7 +196,6 @@ export function ChatView({ api, me, group, notify, onError, onDebug }: ChatViewP
   };
 
   const remove = async (message: Message) => {
-    if (!window.confirm("删除这条消息？")) return;
     try {
       await api.deleteMessage(message.id);
       setMessages((current) => removeById(current, message.id));
@@ -337,7 +337,7 @@ export function ChatView({ api, me, group, notify, onError, onDebug }: ChatViewP
                         {(message.senderId === me.id ||
                           me.role === "owner" ||
                           me.role === "admin") && (
-                          <button className="link small" onClick={() => void remove(message)}>
+                          <button className="link small" onClick={() => setDeleteTarget(message)}>
                             删除
                           </button>
                         )}
@@ -406,6 +406,19 @@ export function ChatView({ api, me, group, notify, onError, onDebug }: ChatViewP
           </div>
         </form>
       </div>
+      <ConfirmDialog
+        open={deleteTarget !== null}
+        title="删除这条消息？"
+        description="删除后群成员将不再看到它。"
+        confirmLabel="删除"
+        danger
+        onCancel={() => setDeleteTarget(null)}
+        onConfirm={() => {
+          const target = deleteTarget;
+          setDeleteTarget(null);
+          if (target) void remove(target);
+        }}
+      />
     </div>
   );
 }

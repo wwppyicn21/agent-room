@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiClient, type Group, type Member, type MemberCandidate, type MeResponse } from "../api";
-import { Avatar, Button, Card, Empty, Field, Select } from "../ui";
+import { Avatar, Button, Card, ConfirmDialog, Empty, Field, Select } from "../ui";
 import { formatTime, statusLabel } from "../format";
 
 export function MembersView({
@@ -17,6 +17,7 @@ export function MembersView({
   const [members, setMembers] = useState<Member[]>([]);
   const [candidates, setCandidates] = useState<MemberCandidate[]>([]);
   const [candidateError, setCandidateError] = useState<string | null>(null);
+  const [removeTarget, setRemoveTarget] = useState<Member | null>(null);
   const [kind, setKind] = useState<"user" | "agent">("user");
   const [memberId, setMemberId] = useState("");
   const [busy, setBusy] = useState(false);
@@ -102,7 +103,6 @@ export function MembersView({
   };
 
   const remove = async (member: Member) => {
-    if (!window.confirm(`移除成员 ${member.displayName}？`)) return;
     try {
       await api.removeMember(group.id, member.memberType, member.memberId);
       await refresh();
@@ -150,7 +150,7 @@ export function MembersView({
                       </>
                     )}
                   </Select>
-                  <Button variant="danger" onClick={() => void remove(member)}>
+                  <Button variant="danger" onClick={() => setRemoveTarget(member)}>
                     移除
                   </Button>
                 </div>
@@ -189,6 +189,19 @@ export function MembersView({
           {candidateError && <p className="muted small">候选列表不可用：{candidateError}</p>}
         </Card>
       )}
+      <ConfirmDialog
+        open={removeTarget !== null}
+        title="移除成员"
+        description={removeTarget ? `确定把 ${removeTarget.displayName} 移出当前群组？` : undefined}
+        confirmLabel="移除"
+        danger
+        onCancel={() => setRemoveTarget(null)}
+        onConfirm={() => {
+          const target = removeTarget;
+          setRemoveTarget(null);
+          if (target) void remove(target);
+        }}
+      />
     </div>
   );
 }

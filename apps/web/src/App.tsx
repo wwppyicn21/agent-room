@@ -15,7 +15,7 @@ import { SettingsView } from "./views/SettingsView";
 import { TasksView } from "./views/TasksView";
 import { ThreadsView } from "./views/ThreadsView";
 import { UsersView } from "./views/UsersView";
-import { Avatar, Button, Field, TextInput } from "./ui";
+import { Avatar, Button, ConfirmDialog, Field, TextInput } from "./ui";
 
 type View =
   "chat" | "threads" | "tasks" | "members" | "agents" | "users" | "settings" | "diagnostics";
@@ -56,6 +56,7 @@ export function App() {
   const [authMode, setAuthMode] = useState<AuthInfo["authMode"]>("dev");
   const [me, setMe] = useState<MeResponse | null>(null);
   const [groups, setGroups] = useState<Group[]>([]);
+  const [deleteTarget, setDeleteTarget] = useState<Group | null>(null);
   const [groupId, setGroupId] = useState<string | null>(localStorage.getItem(STORAGE_GROUP));
   const [view, setView] = useState<View>("chat");
   const [members, setMembers] = useState<Member[]>([]);
@@ -176,13 +177,6 @@ export function App() {
     me?.user.role === "admin";
 
   const removeGroup = async (item: Group) => {
-    if (
-      !window.confirm(
-        `删除群组「${item.name}」？消息、Thread、Task 与投递记录都会删除，且不可恢复。`,
-      )
-    ) {
-      return;
-    }
     setError("");
     try {
       await api.deleteGroup(item.id);
@@ -360,7 +354,7 @@ export function App() {
                       aria-label={`删除群组 ${item.name}`}
                       onClick={(event) => {
                         event.stopPropagation();
-                        void removeGroup(item);
+                        setDeleteTarget(item);
                       }}
                     >
                       删除
@@ -534,6 +528,23 @@ export function App() {
         )}
       </main>
       {toast && <div className="toast">{toast}</div>}
+      <ConfirmDialog
+        open={deleteTarget !== null}
+        title="删除群组"
+        description={
+          deleteTarget
+            ? `确定删除「${deleteTarget.name}」？消息、Thread、Task 与投递记录都会删除，且不可恢复。`
+            : undefined
+        }
+        confirmLabel="删除"
+        danger
+        onCancel={() => setDeleteTarget(null)}
+        onConfirm={() => {
+          const target = deleteTarget;
+          setDeleteTarget(null);
+          if (target) void removeGroup(target);
+        }}
+      />
     </div>
   );
 }

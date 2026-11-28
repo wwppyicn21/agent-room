@@ -53,9 +53,33 @@ test("deletes a group after confirmation", async ({ page, request }) => {
   const group = await createGroup(request);
   await login(page);
   await page.locator(".group-item", { hasText: group.name }).hover();
-  page.once("dialog", (dialog) => void dialog.accept());
   await page.getByRole("button", { name: `删除群组 ${group.name}` }).click();
+  const dialog = page.getByRole("dialog", { name: "删除群组" });
+  await expect(dialog).toBeVisible();
+  await page.getByRole("button", { name: "取消", exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.locator(".group-item", { hasText: group.name })).toBeVisible();
+  await page.locator(".group-item", { hasText: group.name }).hover();
+  await page.getByRole("button", { name: `删除群组 ${group.name}` }).click();
+  await dialog.getByRole("button", { name: "删除", exact: true }).click();
   await expect(page.locator(".group-item", { hasText: group.name })).toHaveCount(0);
+});
+
+test("message deletion uses the in-app dialog", async ({ page, request }) => {
+  const group = await createGroup(request);
+  const text = `delete dialog ${Date.now()}`;
+  await call(request, "POST", `/api/v1/groups/${group.id}/messages`, OWNER, { content: text });
+  await login(page);
+  await openGroup(page, group.name);
+  const message = page.locator(".message", { hasText: text });
+  await message.getByRole("button", { name: "删除", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "删除这条消息？" });
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole("button", { name: "取消", exact: true }).click();
+  await expect(message).toHaveCount(1);
+  await message.getByRole("button", { name: "删除", exact: true }).click();
+  await dialog.getByRole("button", { name: "删除", exact: true }).click();
+  await expect(page.getByText(text, { exact: true })).toHaveCount(0);
 });
 
 test("sends a message and shows it once after the realtime echo", async ({ page, request }) => {
