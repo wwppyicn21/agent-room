@@ -98,7 +98,11 @@ erDiagram
 | `agent_commands`       | Agent 定向控制指令（task.cancel） | `(agent_id, command_type, task_id)` 唯一、`status`、`run_id`                       |
 | `audit_logs`           | 审计                              | `actor_type/actor_id`、`action`、`target_type/target_id`                           |
 
-## 4. 索引（49 个显式索引）
+### skills / agent_skills
+
+`skills` 按 Group 隔离可复用指令：`id, group_id, name, description, content, source, tags, created_by_user_id, created_at, updated_at`；`skills_group_name_uq` 为 `(group_id, lower(name))` 唯一索引，`skills_group_created_idx` 支撑列表。`agent_skills` 为 `(agent_id, skill_id)` 复合主键，另有 `agent_skills_skill_idx`；`skill_id` 随 Skill 级联删除。
+
+## 4. 索引（52 个显式索引）
 
 | 表                     | 索引                                                                                                                                                             | 用途                                                            |
 | ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |

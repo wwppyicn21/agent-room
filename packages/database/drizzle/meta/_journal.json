@@ -78,6 +78,13 @@
       "when": 1795625420071,
       "tag": "0010_dark_silver_samurai",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "6",
+      "when": 1795894142209,
+      "tag": "0011_material_tattoo",
+      "breakpoints": true
     }
   ]
 }

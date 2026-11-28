@@ -12,17 +12,27 @@ import { ChatView } from "./views/ChatView";
 import { DiagnosticsView } from "./views/DiagnosticsView";
 import { MembersView } from "./views/MembersView";
 import { SettingsView } from "./views/SettingsView";
+import { SkillsView } from "./views/SkillsView";
 import { TasksView } from "./views/TasksView";
 import { ThreadsView } from "./views/ThreadsView";
 import { UsersView } from "./views/UsersView";
 import { Avatar, Button, ConfirmDialog, Field, TextInput } from "./ui";
 
 type View =
-  "chat" | "threads" | "tasks" | "members" | "agents" | "users" | "settings" | "diagnostics";
+  | "chat"
+  | "threads"
+  | "skills"
+  | "tasks"
+  | "members"
+  | "agents"
+  | "users"
+  | "settings"
+  | "diagnostics";
 
 const VIEW_TITLES: Record<Exclude<View, "chat">, { title: string; description: string }> = {
   tasks: { title: "任务", description: "群组任务的创建、分配与审批" },
   threads: { title: "Thread", description: "从群消息派生出的独立执行线程" },
+  skills: { title: "Skill Center", description: "可复用的工作区指令" },
   members: { title: "成员", description: "管理群组的用户与 Agent 成员" },
   agents: { title: "Agent", description: "注册 Agent、管理密钥与在线状态" },
   users: { title: "用户", description: "系统用户、角色与账号状态" },
@@ -308,6 +318,15 @@ export function App() {
             </span>
             Thread
           </button>
+          <button
+            className={`nav-item ${view === "skills" ? "active" : ""}`}
+            onClick={() => setView("skills")}
+          >
+            <span className="nav-icon" aria-hidden="true">
+              Sk
+            </span>
+            Skill Center
+          </button>
         </nav>
 
         <div className="side-scroll">
@@ -498,6 +517,15 @@ export function App() {
               {!group && <p className="empty">选择一个群组开始。</p>}
               {group && view === "threads" && (
                 <ThreadsView api={api} group={group} onError={onError} />
+              )}
+              {group && view === "skills" && (
+                <SkillsView
+                  api={api}
+                  group={group}
+                  me={me.user}
+                  onError={onError}
+                  notify={notify}
+                />
               )}
               {group && view === "tasks" && (
                 <TasksView api={api} group={group} onError={onError} notify={notify} />

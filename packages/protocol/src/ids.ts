@@ -19,6 +19,7 @@ export const ID_PREFIXES = [
   "tkt",
   "apv",
   "wks",
+  "skl",
   "cmd",
 ] as const;
 

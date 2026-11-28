@@ -1509,3 +1509,165 @@ tr:hover td {
 .tasks-detail .card:first-child {
   min-height: 180px;
 }
+
+/* Skill Center */
+.skills-page {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.page-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.page-head h2 {
+  margin: 0 0 4px;
+  font-size: 18px;
+}
+
+.page-head p {
+  margin: 0;
+  font-size: 12px;
+}
+
+.form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.form-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.skill-filters {
+  display: flex;
+  gap: 10px;
+}
+
+.skill-filters input {
+  flex: 1;
+}
+
+.skill-filters select {
+  width: 180px;
+}
+
+.skills-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+  gap: 12px;
+}
+
+.skill-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.skill-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.skill-avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  font-size: 12px;
+  font-weight: 700;
+  flex: none;
+}
+
+.skill-head h3 {
+  margin: 0 0 2px;
+  font-size: 14px;
+}
+
+.skill-source {
+  font-size: 11px;
+  color: var(--accent);
+  word-break: break-all;
+}
+
+.tag-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.tag {
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.tag:hover {
+  color: var(--accent);
+  border-color: rgba(89, 215, 242, 0.4);
+}
+
+.skill-description {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--text);
+  line-height: 1.55;
+}
+
+.skill-used {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-top: 2px;
+}
+
+.skill-agent {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+}
+
+.skill-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: auto;
+  padding-top: 8px;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.skill-actions select {
+  width: 170px;
+}
+
+.danger-link {
+  color: #e7a2a2;
+}
+
+.tiny {
+  font-size: 11px;
+}
+
+.small {
+  font-size: 11.5px;
+}

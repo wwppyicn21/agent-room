@@ -755,6 +755,97 @@ paths:
       responses:
         "200": { description: Workspace }
         "403": { $ref: "#/components/responses/Error" }
+  /api/v1/groups/{groupId}/skills:
+    parameters:
+      - $ref: "#/components/parameters/groupId"
+    get:
+      summary: List the group's skills (members only)
+      responses:
+        "200": { description: Skills with assigned agents }
+    post:
+      summary: Create a group skill (group manager only)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string, maxLength: 100 }
+                description: { type: string, maxLength: 2000 }
+                content: { type: string, maxLength: 20000 }
+                source: { type: string, maxLength: 500, nullable: true }
+                tags:
+                  type: array
+                  maxItems: 10
+                  items: { type: string, maxLength: 40 }
+      responses:
+        "201": { description: Skill created }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /api/v1/skills/{skillId}:
+    parameters:
+      - name: skillId
+        in: path
+        required: true
+        schema: { type: string }
+    get:
+      summary: Skill detail (group members only)
+      responses:
+        "200": { description: Skill }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+    patch:
+      summary: Update a skill (group manager only)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string, maxLength: 100 }
+                description: { type: string, maxLength: 2000 }
+                content: { type: string, maxLength: 20000 }
+                source: { type: string, maxLength: 500, nullable: true }
+                tags:
+                  type: array
+                  maxItems: 10
+                  items: { type: string, maxLength: 40 }
+      responses:
+        "200": { description: Skill updated }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+    delete:
+      summary: Delete a skill and its assignments (group manager only)
+      responses:
+        "204": { description: Skill deleted }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /api/v1/skills/{skillId}/agents/{agentId}:
+    parameters:
+      - name: skillId
+        in: path
+        required: true
+        schema: { type: string }
+      - name: agentId
+        in: path
+        required: true
+        schema: { type: string }
+    post:
+      summary: Assign a skill to a group Agent (group manager only)
+      responses:
+        "200": { description: Skill with assignments }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+    delete:
+      summary: Remove a skill from an Agent (group manager only)
+      responses:
+        "200": { description: Skill with assignments }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
   /api/v1/agent/groups:
     get:
       summary: Groups the authenticated Agent belongs to

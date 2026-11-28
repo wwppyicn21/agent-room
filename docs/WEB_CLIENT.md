@@ -80,3 +80,13 @@ URL 不携带路由；当前 Group 与 dev 邮箱存 localStorage。刷新后重
 - 文件上传/下载未实现（Server 尚无附件 API）。
 - `Task Progress` 的 run 明细没有独立 REST 端点，UI 展示 Task 级状态与摘要；细粒度 progress 属于后续增强。
 - 实时通道是单进程内存实现；多实例部署需要 M9 评估。
+
+## Skill Center（视觉第三档，2026-11-28）
+
+侧栏新增「Skill Center」，对应旧版工作区的可复用指令库：
+
+- 列表：名称、来源链接、标签、描述、已分配 Agent 头像；支持关键词与标签筛选。
+- 创建/删除：Group owner/admin 或系统 owner/admin 可见入口；删除使用站内确认框。
+- 分配：直接为当前 Group 的 Agent 分配或取消分配 Skill。
+- 数据来自 `GET/POST /groups/:groupId/skills`、`PATCH/DELETE /skills/:skillId`、`POST/DELETE /skills/:skillId/agents/:agentId`。
+- 未包含旧版的全局 Skill 市场、跨 Group 共享或执行时自动注入；这些需要后续后端模型。

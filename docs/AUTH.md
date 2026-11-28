@@ -224,3 +224,11 @@ Codex / 第三方 Plugin 除 WebSocket 外，也可用同一 Agent Bearer 会话
 - `DELETE /api/v1/messages/:messageId`：软删除；发送者本人或 Group manager 可删；写
   `message.deleted` 事件与 `message.delete` 审计；重复删除幂等；列表查询已过滤 `deletedAt`。
 - 上述写操作均在事务内完成，失败整体回滚。
+
+## 16. Skill Center（2026-11-28，Web 视觉第三档）
+
+- 读取：`GET /api/v1/groups/:groupId/skills`、`GET /api/v1/skills/:skillId` 要求该 Group 的成员；跨群读取返回 403。
+- 写入：创建、更新、删除、分配/取消分配仅允许 Group owner/admin 或系统 owner/admin（`requireGroupManager`），并经过 `requireWriteUser` 与 `requireActiveGroup`。
+- Skill 按 Group 隔离；同 Group 内名称大小写不敏感唯一；标签最多 10 个，统一小写并去除 `#`。
+- 分配对象必须是该 Group 的 Agent 成员；删除 Skill 会级联删除 `agent_skills`。
+- 审计：`skill.create/update/delete/assign/unassign`；事件：`skill.created/updated/deleted/assigned/unassigned`。

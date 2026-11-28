@@ -101,5 +101,10 @@ export const EVENT_TYPES = [
   "task.approval_requested",
   "task.approval_decided",
   "task.approval_expired",
+  "skill.created",
+  "skill.updated",
+  "skill.deleted",
+  "skill.assigned",
+  "skill.unassigned",
 ] as const;
 export type EventType = (typeof EVENT_TYPES)[number];

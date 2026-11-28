@@ -1141,3 +1141,12 @@ M6 卸载/更新验收、M7、M9。
 - 服务端新增 `DELETE /api/v1/groups/:groupId`：仅 Group owner/admin 或系统 owner/admin；事务内硬删除 Group 并级联 members/messages/threads/tasks/approvals/events/deliveries/workspaces，写 `group.delete` 审计；提交后 `RealtimeHub.closeGroup` 撤销在线订阅并推送 `group_deleted`。
 - `GET /api/v1/groups` 返回当前用户在群内的 `memberRole`；Web 群组行在 owner/admin 时显示「删除」，二次确认后调用删除接口并刷新列表。
 - 测试：`apps/server/test/group-delete.test.ts` 5 例（级联、普通成员 403、系统管理员、实时撤销、未知群组）；E2E 新增「deletes a group after confirmation」；全量 52 files / 368 tests、E2E 11。
+
+## Skill Center（2026-11-28，Web 视觉第三档）
+
+- 服务端新增 Group 级 Skill 模型：`skills`、`agent_skills`，迁移 `0011_material_tattoo.sql`；`apps/server/src/modules/skills.ts` 提供创建/列表/详情/更新/删除/分配/取消分配，权限为 Group manager（或系统 owner/admin），同群名称大小写不敏感唯一，分配要求 Agent 为该群成员。
+- REST：`GET/POST /api/v1/groups/:groupId/skills`、`GET/PATCH/DELETE /api/v1/skills/:skillId`、`POST/DELETE /api/v1/skills/:skillId/agents/:agentId`；OpenAPI 与 AUTH §16 同步。
+- Web：侧栏「Skill Center」、搜索/标签筛选、创建表单、删除确认、Agent 分配/取消；类型与 API 客户端同步。
+- 测试：`apps/server/test/skills.test.ts` 6 例（创建/读取/事件审计、manager 权限、同群唯一/跨群同名、分配校验/幂等、跨群读取、删除级联）；E2E「creates, filters and deletes a skill from the Skill Center」。
+- 全量：53 files / 374 tests、E2E 14；lint/typecheck/format/build 通过。
+- 偏差：未实现旧版的全局 Skill 市场、跨 Group 共享、执行时自动注入；Skill 只是 Group 级可复用指令库。

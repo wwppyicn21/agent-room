@@ -321,6 +321,35 @@ test("uses the event cursor for realtime replay without gaps or duplicates", asy
   await expect(page.getByText(live, { exact: true })).toHaveCount(1);
 });
 
+test("creates, filters and deletes a skill from the Skill Center", async ({ page, request }) => {
+  const group = await createGroup(request);
+  await login(page);
+  await openGroup(page, group.name);
+  await page.getByRole("button", { name: "Skill Center" }).click();
+  await expect(page.getByRole("heading", { name: "0 skills" })).toBeVisible();
+
+  await page.getByRole("button", { name: "创建 Skill" }).click();
+  const form = page.locator(".skills-page .form-grid");
+  await form.locator("input").nth(0).fill("Architecture patterns");
+  await form.locator("input").nth(2).fill("arch, review");
+  await form.locator("input").nth(3).fill("Reusable architecture notes");
+  await page.getByRole("button", { name: "保存" }).click();
+  await expect(page.getByRole("heading", { name: "1 skills" })).toBeVisible();
+  await expect(page.locator(".skill-card", { hasText: "Architecture patterns" })).toBeVisible();
+
+  await page.getByPlaceholder("搜索名称、描述或标签").fill("arch");
+  await expect(page.locator(".skill-card", { hasText: "Architecture patterns" })).toBeVisible();
+  await page.getByPlaceholder("搜索名称、描述或标签").fill("missing");
+  await expect(page.getByText("没有匹配的 Skill。")).toBeVisible();
+  await page.getByPlaceholder("搜索名称、描述或标签").fill("");
+
+  await page.locator(".skill-card").first().getByRole("button", { name: "删除" }).click();
+  const dialog = page.getByRole("dialog", { name: "删除 Skill" });
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole("button", { name: "删除", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "0 skills" })).toBeVisible();
+});
+
 test("creates and opens a thread and a task from a group message", async ({ page, request }) => {
   const group = await createGroup(request);
   const source = await call(request, "POST", `/api/v1/groups/${group.id}/messages`, OWNER, {

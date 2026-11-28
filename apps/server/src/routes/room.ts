@@ -40,6 +40,15 @@ import {
   resumeTask,
   startTask,
 } from "../modules/tasks.js";
+import {
+  assignSkill,
+  createSkill,
+  deleteSkill,
+  getSkill,
+  listSkills,
+  unassignSkill,
+  updateSkill,
+} from "../modules/skills.js";
 import { createWorkspace, getWorkspace, listWorkspaces } from "../modules/workspaces.js";
 import {
   approveApproval,
@@ -186,6 +195,15 @@ const createTaskBody = z.object({
 });
 
 const createWorkspaceBody = z.object({ name: z.string().trim().min(1).max(100) });
+const skillTags = z.array(z.string().trim().min(1).max(40)).max(10);
+const createSkillBody = z.object({
+  name: z.string().trim().min(1).max(100),
+  description: z.string().trim().max(2000).optional(),
+  content: z.string().max(20000).optional(),
+  source: z.string().trim().max(500).nullish(),
+  tags: skillTags.optional(),
+});
+const updateSkillBody = createSkillBody.partial();
 
 const assignTaskBody = z.object({ agentId: z.string().trim().min(1) });
 const progressBody = z.object({
@@ -556,6 +574,68 @@ export function registerRoomRoutes(app: FastifyInstance, deps: RoomRouteDependen
     const actor = actorOf(request);
     const { workspaceId } = params<{ workspaceId: string }>(request);
     return { workspace: getWorkspace(ctx, { workspaceId, viewerUserId: actor.id }) };
+  });
+
+  app.get("/api/v1/groups/:groupId/skills", async (request) => {
+    const actor = actorOf(request);
+    const { groupId } = params<{ groupId: string }>(request);
+    return { skills: listSkills(ctx, { groupId, viewerUserId: actor.id }) };
+  });
+
+  app.post("/api/v1/groups/:groupId/skills", async (request, reply) => {
+    const actor = actorOf(request);
+    const { groupId } = params<{ groupId: string }>(request);
+    const body = parseBody(createSkillBody, request.body);
+    const skill = createSkill(ctx, {
+      groupId,
+      actorUserId: actor.id,
+      name: body.name,
+      description: body.description,
+      content: body.content,
+      source: body.source,
+      tags: body.tags,
+    });
+    reply.code(201);
+    return { skill };
+  });
+
+  app.get("/api/v1/skills/:skillId", async (request) => {
+    const actor = actorOf(request);
+    const { skillId } = params<{ skillId: string }>(request);
+    return { skill: getSkill(ctx, { skillId, viewerUserId: actor.id }) };
+  });
+
+  app.patch("/api/v1/skills/:skillId", async (request) => {
+    const actor = actorOf(request);
+    const { skillId } = params<{ skillId: string }>(request);
+    const body = parseBody(updateSkillBody, request.body);
+    return {
+      skill: updateSkill(ctx, {
+        skillId,
+        actorUserId: actor.id,
+        ...body,
+      }),
+    };
+  });
+
+  app.delete("/api/v1/skills/:skillId", async (request, reply) => {
+    const actor = actorOf(request);
+    const { skillId } = params<{ skillId: string }>(request);
+    deleteSkill(ctx, { skillId, actorUserId: actor.id });
+    reply.code(204);
+    return null;
+  });
+
+  app.post("/api/v1/skills/:skillId/agents/:agentId", async (request) => {
+    const actor = actorOf(request);
+    const { skillId, agentId } = params<{ skillId: string; agentId: string }>(request);
+    return { skill: assignSkill(ctx, { skillId, agentId, actorUserId: actor.id }) };
+  });
+
+  app.delete("/api/v1/skills/:skillId/agents/:agentId", async (request) => {
+    const actor = actorOf(request);
+    const { skillId, agentId } = params<{ skillId: string; agentId: string }>(request);
+    return { skill: unassignSkill(ctx, { skillId, agentId, actorUserId: actor.id }) };
   });
 
   app.get("/api/v1/groups/:groupId/deliveries/stats", async (request) => {

@@ -3,6 +3,7 @@ import {
   type AnySQLiteColumn,
   index,
   integer,
+  primaryKey,
   sqliteTable,
   text,
   uniqueIndex,
@@ -336,6 +337,57 @@ export const workspaces = sqliteTable(
     index("workspaces_group_created_idx").on(table.groupId, table.createdAt),
   ],
 );
+
+// ---------------------------------------------------------------------------
+// Skills: group-scoped reusable instructions and agent assignments
+// ---------------------------------------------------------------------------
+
+export const skills = sqliteTable(
+  "skills",
+  {
+    id: text("id").primaryKey(),
+    groupId: text("group_id")
+      .notNull()
+      .references(() => groups.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    description: text("description").notNull().default(""),
+    content: text("content").notNull().default(""),
+    source: text("source"),
+    tags: text("tags").notNull().default(""),
+    createdByUserId: text("created_by_user_id")
+      .notNull()
+      .references(() => users.id),
+    createdAt: integer("created_at").notNull(),
+    updatedAt: integer("updated_at").notNull(),
+  },
+  (table) => [
+    uniqueIndex("skills_group_name_uq").on(table.groupId, sql`lower(${table.name})`),
+    index("skills_group_created_idx").on(table.groupId, table.createdAt),
+  ],
+);
+
+export const agentSkills = sqliteTable(
+  "agent_skills",
+  {
+    agentId: text("agent_id")
+      .notNull()
+      .references(() => agents.id, { onDelete: "cascade" }),
+    skillId: text("skill_id")
+      .notNull()
+      .references(() => skills.id, { onDelete: "cascade" }),
+    assignedByUserId: text("assigned_by_user_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    assignedAt: integer("assigned_at").notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.agentId, table.skillId] }),
+    index("agent_skills_skill_idx").on(table.skillId),
+  ],
+);
+
+export type SkillRow = typeof skills.$inferSelect;
+export type AgentSkillRow = typeof agentSkills.$inferSelect;
 
 // ---------------------------------------------------------------------------
 // Tasks and runs

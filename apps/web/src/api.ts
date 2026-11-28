@@ -189,6 +189,20 @@ export interface Workspace {
   createdAt: number;
 }
 
+export interface Skill {
+  id: string;
+  groupId: string;
+  name: string;
+  description: string;
+  content: string;
+  source: string | null;
+  tags: string[];
+  createdByUserId: string;
+  createdAt: number;
+  updatedAt: number;
+  agents: { id: string; displayName: string }[];
+}
+
 export interface GroupAgent {
   id: string;
   displayName: string;
@@ -535,6 +549,48 @@ export class ApiClient {
 
   createWorkspace(groupId: string, name: string): Promise<{ workspace: Workspace }> {
     return this.post(`/api/v1/groups/${groupId}/workspaces`, { name });
+  }
+
+  listSkills(groupId: string): Promise<{ skills: Skill[] }> {
+    return this.get(`/api/v1/groups/${groupId}/skills`);
+  }
+
+  createSkill(
+    groupId: string,
+    body: {
+      name: string;
+      description?: string;
+      content?: string;
+      source?: string | null;
+      tags?: string[];
+    },
+  ): Promise<{ skill: Skill }> {
+    return this.post(`/api/v1/groups/${groupId}/skills`, body);
+  }
+
+  updateSkill(
+    skillId: string,
+    body: Partial<{
+      name: string;
+      description: string;
+      content: string;
+      source: string | null;
+      tags: string[];
+    }>,
+  ): Promise<{ skill: Skill }> {
+    return this.patch(`/api/v1/skills/${skillId}`, body);
+  }
+
+  deleteSkill(skillId: string): Promise<void> {
+    return this.delete(`/api/v1/skills/${skillId}`);
+  }
+
+  assignSkill(skillId: string, agentId: string): Promise<{ skill: Skill }> {
+    return this.post(`/api/v1/skills/${skillId}/agents/${agentId}`, {});
+  }
+
+  unassignSkill(skillId: string, agentId: string): Promise<{ skill: Skill }> {
+    return this.delete(`/api/v1/skills/${skillId}/agents/${agentId}`);
   }
 
   listAgents(): Promise<{ agents: Agent[] }> {
