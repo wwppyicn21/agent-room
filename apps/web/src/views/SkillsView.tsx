@@ -152,7 +152,7 @@ export function SkillsView({
       <div className="page-head">
         <div>
           <h2>{skills.length} skills</h2>
-          <p className="muted">可复用的工作区指令，分配给 Agent 后随任务生效。</p>
+          <p className="muted">可复用的工作区指令；当前只记录分配关系，不自动注入任务。</p>
         </div>
         {canManage && (
           <Button variant="primary" onClick={() => setCreating((value) => !value)}>
