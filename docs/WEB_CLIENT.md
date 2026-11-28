@@ -21,6 +21,20 @@ pnpm --filter @room/web build   # 输出 apps/web/dist
 
 当前生产部署仍以 Server 为主；Web 静态文件的同源托管与 systemd 化属于 M9。
 
+## 视觉布局（第一阶段）
+
+界面参考旧版 open-agent-room 的三栏工作区，但保留现有 Agent Room 数据模型：
+
+- 左侧品牌栏 + `Tasks` / `Thread` 导航；
+- `群组 CHANNELS`：Group 列表、成员角色、创建与删除；
+- `成员 HUMANS` / `Agent AGENTS`：当前 Group 的成员与在线状态，`+` 与管理入口；
+- 频道页头部：`#Group`、`Default Agent` 选择器（插入 `@Agent`）、实时状态、Debug；
+- 消息区：渐变头像、身份标签、回复引用、悬停回复/删除；
+- 输入区：`@Agent` mention chips、大输入框与发送按钮；
+- 底部管理入口：成员 / Agent / 用户 / 设置 / 诊断。
+
+第一阶段只复用现有 API：没有新增 Skill Center、Channel 独立模型或看板拖拽；Task 看板、Skill Center 属于后续阶段。
+
 ## 认证
 
 - `GET /api/v1/auth-info`（公开）返回 `{ "authMode": "dev" | "access" }`，UI 据此选择登录方式。

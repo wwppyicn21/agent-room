@@ -1,5 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ApiClient, ApiError, type AuthInfo, type Group, type MeResponse } from "./api";
+import {
+  ApiClient,
+  ApiError,
+  type AuthInfo,
+  type Group,
+  type Member,
+  type MeResponse,
+} from "./api";
 import { AgentsView } from "./views/AgentsView";
 import { ChatView } from "./views/ChatView";
 import { DiagnosticsView } from "./views/DiagnosticsView";
@@ -8,25 +15,41 @@ import { SettingsView } from "./views/SettingsView";
 import { TasksView } from "./views/TasksView";
 import { ThreadsView } from "./views/ThreadsView";
 import { UsersView } from "./views/UsersView";
-import { Button, Field, TextInput } from "./ui";
-import { initials } from "./format";
+import { Avatar, Button, Field, TextInput } from "./ui";
 
 type View =
   "chat" | "threads" | "tasks" | "members" | "agents" | "users" | "settings" | "diagnostics";
 
-const TABS: { id: View; label: string }[] = [
-  { id: "chat", label: "群聊" },
-  { id: "threads", label: "Thread" },
-  { id: "tasks", label: "任务" },
-  { id: "members", label: "成员" },
-  { id: "agents", label: "Agent" },
-  { id: "users", label: "用户" },
-  { id: "settings", label: "设置" },
-  { id: "diagnostics", label: "诊断" },
-];
+const VIEW_TITLES: Record<Exclude<View, "chat">, { title: string; description: string }> = {
+  tasks: { title: "任务", description: "群组任务的创建、分配与审批" },
+  threads: { title: "Thread", description: "从群消息派生出的独立执行线程" },
+  members: { title: "成员", description: "管理群组的用户与 Agent 成员" },
+  agents: { title: "Agent", description: "注册 Agent、管理密钥与在线状态" },
+  users: { title: "用户", description: "系统用户、角色与账号状态" },
+  settings: { title: "设置", description: "群组信息与 AI 参与策略" },
+  diagnostics: { title: "诊断", description: "Delivery 队列与实时事件历史" },
+};
 
 const STORAGE_EMAIL = "agentroom.devEmail";
 const STORAGE_GROUP = "agentroom.groupId";
+
+function LogoDots() {
+  return (
+    <span className="logo-dots" aria-hidden="true">
+      <i />
+      <i />
+      <i />
+      <i />
+    </span>
+  );
+}
+
+function AgentStatus({ member }: { member: Member }) {
+  const online = member.online === true || member.status === "online";
+  return (
+    <span className={`status-dot ${online ? "on" : "off"}`} title={online ? "在线" : "离线"} />
+  );
+}
 
 export function App() {
   const api = useMemo(() => new ApiClient({ devEmail: localStorage.getItem(STORAGE_EMAIL) }), []);
@@ -35,6 +58,7 @@ export function App() {
   const [groups, setGroups] = useState<Group[]>([]);
   const [groupId, setGroupId] = useState<string | null>(localStorage.getItem(STORAGE_GROUP));
   const [view, setView] = useState<View>("chat");
+  const [members, setMembers] = useState<Member[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [toast, setToast] = useState("");
@@ -99,6 +123,30 @@ export function App() {
     };
   }, [api, loadGroups]);
 
+  useEffect(() => {
+    if (!groupId) {
+      setMembers([]);
+      return;
+    }
+    const currentGroupId = groupId;
+    let active = true;
+    setMembers([]);
+    const load = async () => {
+      try {
+        const result = await api.listMembers(currentGroupId);
+        if (active && groupId === currentGroupId) setMembers(result.members);
+      } catch {
+        // The chat view reports member errors; the sidebar stays quiet.
+      }
+    };
+    void load();
+    const timer = setInterval(() => void load(), 15_000);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, [api, groupId]);
+
   const login = async () => {
     setError("");
     try {
@@ -118,6 +166,7 @@ export function App() {
     setMe(null);
     setGroups([]);
     setGroupId(null);
+    setMembers([]);
   };
 
   const canDeleteGroup = (item: Group): boolean =>
@@ -161,8 +210,11 @@ export function App() {
 
   if (loading) {
     return (
-      <div className="content">
-        <p className="muted">加载中…</p>
+      <div className="boot">
+        <div className="brand-mark">
+          <LogoDots />
+        </div>
+        <p className="muted small">正在连接 Agent Room…</p>
       </div>
     );
   }
@@ -170,168 +222,316 @@ export function App() {
   if (!me) {
     return (
       <div className="login">
-        <div>
-          <h1>Agent Room</h1>
-          <p className="muted">多 Agent 协作空间</p>
-        </div>
-        {error && <div className="error-banner">{error}</div>}
-        {authMode === "dev" ? (
-          <div className="card">
-            <p className="muted small">开发模式：输入已注册用户的邮箱或 ID。</p>
-            <Field label="dev 用户邮箱">
-              <TextInput
-                value={email}
-                placeholder="owner@example.com"
-                onChange={(event) => setEmail(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter") void login();
-                }}
-              />
-            </Field>
-            <div className="row" style={{ marginTop: 12 }}>
+        <div className="login-card">
+          <div className="login-brand">
+            <LogoDots />
+            <div>
+              <h1>Agent Room</h1>
+              <p className="muted small">Human + agent workspace</p>
+            </div>
+          </div>
+          {error && <div className="error-banner">{error}</div>}
+          {authMode === "dev" ? (
+            <>
+              <p className="muted small">开发模式：输入已注册用户的邮箱或 ID。</p>
+              <Field label="dev 用户邮箱">
+                <TextInput
+                  value={email}
+                  placeholder="owner@example.com"
+                  onChange={(event) => setEmail(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") void login();
+                  }}
+                />
+              </Field>
               <Button variant="primary" onClick={() => void login()}>
                 进入
               </Button>
-            </div>
-          </div>
-        ) : (
-          <div className="card">
-            <p>已启用 Cloudflare Access。请通过 Access 登录后刷新页面。</p>
-            <Button onClick={() => window.location.reload()}>刷新</Button>
-          </div>
-        )}
+            </>
+          ) : (
+            <>
+              <p className="muted small">
+                已启用 Cloudflare Access。请通过 Access 登录后刷新页面。
+              </p>
+              <Button onClick={() => window.location.reload()}>刷新</Button>
+            </>
+          )}
+        </div>
       </div>
     );
   }
 
+  const humans = members.filter((member) => member.memberType === "user");
+  const agents = members.filter((member) => member.memberType === "agent");
+  const activeTitle = view === "chat" ? null : VIEW_TITLES[view];
+
   return (
     <div className="shell">
       <aside className="sidebar">
-        <div className="brand">
-          Agent Room
-          <small>server {me.server.serverId.slice(0, 12)}</small>
-        </div>
-        <div className="me">
-          <span className="avatar">{initials(me.user.displayName)}</span>
-          <div className="meta">
-            <div className="name">{me.user.displayName}</div>
-            <div className="role">
-              {me.user.role}
-              {me.user.email ? ` · ${me.user.email}` : ""}
+        <header className="brand">
+          <div className="brand-name">
+            <LogoDots />
+            <div>
+              <strong>Agent Room</strong>
+              <small>Human + agent workspace</small>
             </div>
           </div>
-          <button className="link small" onClick={logout}>
-            退出
+          <button
+            className="icon-button"
+            title="打开设置"
+            aria-label="打开设置"
+            onClick={() => setView("settings")}
+          >
+            ⚙
           </button>
-        </div>
-        <div className="tabs">
-          {TABS.map((tab) => (
-            <button
-              key={tab.id}
-              className={`tab ${view === tab.id ? "active" : ""}`}
-              onClick={() => setView(tab.id)}
-            >
-              {tab.label}
+        </header>
+
+        {error && (
+          <div className="error-banner sidebar-error">
+            <span>{error}</span>
+            <button className="link" onClick={() => setError("")}>
+              关闭
             </button>
-          ))}
-        </div>
-        <h3 className="small muted">群组</h3>
-        <div className="group-list">
-          {groups.map((item) => (
-            <div key={item.id} className={`group-item ${item.id === groupId ? "active" : ""}`}>
-              <button
-                className="group-select"
-                onClick={() => {
-                  setGroupId(item.id);
-                  localStorage.setItem(STORAGE_GROUP, item.id);
-                }}
-              >
-                {item.name}
-                <span className="sub">
-                  {item.participationMode} · {item.status}
-                </span>
-              </button>
-              {canDeleteGroup(item) ? (
-                <button
-                  className="group-delete"
-                  title="删除群组"
-                  aria-label={`删除群组 ${item.name}`}
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    void removeGroup(item);
-                  }}
-                >
-                  删除
-                </button>
-              ) : null}
-            </div>
-          ))}
-          {groups.length === 0 && <p className="muted small">还没有群组</p>}
-        </div>
-        <div className="spacer" />
-        <div className="row tight">
-          <TextInput
-            placeholder="新群组名称"
-            value={groupName}
-            onChange={(event) => setGroupName(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === "Enter") void createGroup();
-            }}
-          />
-          <Button onClick={() => void createGroup()}>创建</Button>
-        </div>
-      </aside>
-      <main className="main">
-        <div className="topbar">
-          <div>
-            <h1>{group?.name ?? "选择群组"}</h1>
-            <div className="desc">{group?.description ?? "从左侧选择或创建一个群组"}</div>
           </div>
-          <div className="right">
-            <span className={`badge ${group ? "badge-accent" : ""}`}>
-              {group ? (group.status === "active" ? "活跃" : "已归档") : "无群组"}
+        )}
+
+        <nav className="workspace-nav">
+          <button
+            className={`nav-item ${view === "tasks" ? "active" : ""}`}
+            onClick={() => setView("tasks")}
+          >
+            <span className="nav-icon" aria-hidden="true">
+              Tk
             </span>
-          </div>
-        </div>
-        <div className="content">
-          {error && (
-            <div className="error-banner">
-              <span>{error}</span>
-              <button className="link" onClick={() => setError("")}>
-                关闭
+            任务
+          </button>
+          <button
+            className={`nav-item ${view === "threads" ? "active" : ""}`}
+            onClick={() => setView("threads")}
+          >
+            <span className="nav-icon" aria-hidden="true">
+              Th
+            </span>
+            Thread
+          </button>
+        </nav>
+
+        <div className="side-scroll">
+          <section className="side-section">
+            <div className="section-head">
+              <h3>群组</h3>
+              <span className="eyebrow" aria-hidden="true">
+                CHANNELS
+              </span>
+              <button
+                className="icon-button small-icon"
+                title="成员管理"
+                aria-label="成员管理"
+                onClick={() => setView("members")}
+              >
+                +
               </button>
             </div>
-          )}
-          {!group && <p className="empty">选择一个群组开始。</p>}
-          {group && view === "chat" && (
-            <ChatView api={api} me={me.user} group={group} notify={notify} onError={onError} />
-          )}
-          {group && view === "threads" && <ThreadsView api={api} group={group} onError={onError} />}
-          {group && view === "tasks" && (
-            <TasksView api={api} group={group} onError={onError} notify={notify} />
-          )}
-          {group && view === "members" && (
-            <MembersView api={api} group={group} me={me.user} onError={onError} />
-          )}
-          {group && view === "agents" && (
-            <AgentsView api={api} me={me.user} onError={onError} notify={notify} />
-          )}
-          {group && view === "users" && (
-            <UsersView api={api} me={me.user} onError={onError} notify={notify} />
-          )}
-          {group && view === "settings" && (
-            <SettingsView
-              api={api}
-              group={group}
-              onUpdated={() => void loadGroups()}
-              onError={onError}
-              notify={notify}
-            />
-          )}
-          {group && view === "diagnostics" && (
-            <DiagnosticsView api={api} group={group} me={me.user} onError={onError} />
-          )}
+            <div className="group-list">
+              {groups.map((item) => (
+                <div key={item.id} className={`group-item ${item.id === groupId ? "active" : ""}`}>
+                  <button
+                    className="group-select"
+                    onClick={() => {
+                      setGroupId(item.id);
+                      setView("chat");
+                      localStorage.setItem(STORAGE_GROUP, item.id);
+                    }}
+                  >
+                    <span className="hash" aria-hidden="true">
+                      #
+                    </span>
+                    <span className="group-text">
+                      <span className="name">{item.name}</span>
+                      <span className="sub">
+                        {item.memberRole ?? item.participationMode} · {item.status}
+                      </span>
+                    </span>
+                  </button>
+                  {canDeleteGroup(item) ? (
+                    <button
+                      className="group-delete"
+                      title="删除群组"
+                      aria-label={`删除群组 ${item.name}`}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        void removeGroup(item);
+                      }}
+                    >
+                      删除
+                    </button>
+                  ) : null}
+                </div>
+              ))}
+              {groups.length === 0 && <p className="muted small">还没有群组</p>}
+            </div>
+            <form
+              className="new-group"
+              onSubmit={(event) => {
+                event.preventDefault();
+                void createGroup();
+              }}
+            >
+              <TextInput
+                placeholder="新群组名称"
+                value={groupName}
+                onChange={(event) => setGroupName(event.target.value)}
+              />
+              <Button onClick={() => void createGroup()}>创建</Button>
+            </form>
+          </section>
+
+          <section className="side-section">
+            <div className="section-head">
+              <h3>成员</h3>
+              <span className="eyebrow" aria-hidden="true">
+                HUMANS
+              </span>
+              <button className="icon-button small-icon" onClick={() => setView("members")}>
+                +
+              </button>
+            </div>
+            <div className="people-list">
+              {humans.map((member) => (
+                <div className="person" key={member.memberId}>
+                  <Avatar name={member.displayName} kind="user" size="sm" />
+                  <div className="person-text">
+                    <span className="name">
+                      {member.displayName}
+                      {member.memberId === me.user.id ? " (You)" : ""}
+                    </span>
+                    <span className="sub">{member.memberRole}</span>
+                  </div>
+                </div>
+              ))}
+              {humans.length === 0 && <p className="muted small">暂无成员</p>}
+            </div>
+          </section>
+
+          <section className="side-section">
+            <div className="section-head">
+              <h3>Agent</h3>
+              <span className="eyebrow" aria-hidden="true">
+                AGENTS
+              </span>
+              <button className="icon-button small-icon" onClick={() => setView("agents")}>
+                +
+              </button>
+            </div>
+            <div className="people-list">
+              {agents.map((member) => (
+                <div className="person" key={member.memberId}>
+                  <Avatar
+                    name={member.displayName}
+                    kind="agent"
+                    size="sm"
+                    online={member.online === true || member.status === "online"}
+                  />
+                  <div className="person-text">
+                    <span className="name">{member.displayName}</span>
+                    <span className="sub">{member.status || member.memberRole}</span>
+                  </div>
+                  <AgentStatus member={member} />
+                  <button
+                    className="icon-button small-icon"
+                    title="Agent 管理"
+                    aria-label="Agent 管理"
+                    onClick={() => setView("agents")}
+                  >
+                    ⚙
+                  </button>
+                </div>
+              ))}
+              {agents.length === 0 && <p className="muted small">暂无 Agent</p>}
+            </div>
+          </section>
         </div>
+
+        <footer className="side-footer">
+          <div className="manage-links">
+            <button onClick={() => setView("members")}>成员</button>
+            <button onClick={() => setView("agents")}>Agent</button>
+            <button onClick={() => setView("users")}>用户</button>
+            <button onClick={() => setView("settings")}>设置</button>
+            <button onClick={() => setView("diagnostics")}>诊断</button>
+          </div>
+          <div className="me">
+            <Avatar name={me.user.displayName} kind="user" size="sm" />
+            <div className="meta">
+              <div className="name">{me.user.displayName}</div>
+              <div className="role">
+                {me.user.role}
+                {me.user.email ? ` · ${me.user.email}` : ""}
+              </div>
+            </div>
+            <button className="link small" onClick={logout}>
+              退出
+            </button>
+          </div>
+        </footer>
+      </aside>
+
+      <main className="main">
+        {view === "chat" && group ? (
+          <ChatView
+            api={api}
+            me={me.user}
+            group={group}
+            notify={notify}
+            onError={onError}
+            onDebug={() => setView("diagnostics")}
+          />
+        ) : (
+          <>
+            <div className="topbar">
+              <div>
+                <div className="eyebrow">{group ? "WORKSPACE" : "AGENT ROOM"}</div>
+                <h1>{activeTitle?.title ?? "选择一个群组"}</h1>
+                <div className="desc">{activeTitle?.description ?? "从左侧选择或创建一个群组"}</div>
+              </div>
+              <div className="right">
+                <span className={`badge ${group ? "badge-accent" : ""}`}>
+                  {group ? (group.status === "active" ? "活跃" : "已归档") : "无群组"}
+                </span>
+              </div>
+            </div>
+            <div className="content">
+              {!group && <p className="empty">选择一个群组开始。</p>}
+              {group && view === "threads" && (
+                <ThreadsView api={api} group={group} onError={onError} />
+              )}
+              {group && view === "tasks" && (
+                <TasksView api={api} group={group} onError={onError} notify={notify} />
+              )}
+              {group && view === "members" && (
+                <MembersView api={api} group={group} me={me.user} onError={onError} />
+              )}
+              {group && view === "agents" && (
+                <AgentsView api={api} me={me.user} onError={onError} notify={notify} />
+              )}
+              {group && view === "users" && (
+                <UsersView api={api} me={me.user} onError={onError} notify={notify} />
+              )}
+              {group && view === "settings" && (
+                <SettingsView
+                  api={api}
+                  group={group}
+                  onUpdated={() => void loadGroups()}
+                  onError={onError}
+                  notify={notify}
+                />
+              )}
+              {group && view === "diagnostics" && (
+                <DiagnosticsView api={api} group={group} me={me.user} onError={onError} />
+              )}
+            </div>
+          </>
+        )}
       </main>
       {toast && <div className="toast">{toast}</div>}
     </div>

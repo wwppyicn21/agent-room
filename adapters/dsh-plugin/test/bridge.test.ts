@@ -1088,8 +1088,17 @@ describe("pending reply isolation", () => {
     await waitFor(() => harness.client.connected);
     await waitFor(() => harness.client.sent.some((entry) => entry.groupId === "grp_b"));
     expect(harness.client.sent.filter((entry) => entry.groupId === "grp_a")).toHaveLength(0);
-    const after = new DeliveryStore(join(harness.temp, "deliveries.json"));
+    let after = new DeliveryStore(join(harness.temp, "deliveries.json"));
     await after.load();
+    for (
+      let attempt = 0;
+      attempt < 100 && after.getTurn("evd_2")?.state !== "completed";
+      attempt++
+    ) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      after = new DeliveryStore(join(harness.temp, "deliveries.json"));
+      await after.load();
+    }
     expect(after.getTurn("evd_2")?.state).toBe("completed");
     expect(after.getTurn("evd_1")?.state).toBe("reply_pending");
     await harness.bridge.stop();

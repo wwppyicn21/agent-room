@@ -68,8 +68,38 @@ export function Badge({ tone = "default", children }: { tone?: string; children:
   return <span className={`badge badge-${tone}`}>{children}</span>;
 }
 
-export function Avatar({ name }: { name: string }) {
-  return <span className="avatar">{initials(name)}</span>;
+function nameHue(name: string): number {
+  let hash = 0;
+  for (let index = 0; index < name.length; index += 1) {
+    hash = (hash * 31 + name.charCodeAt(index)) % 360;
+  }
+  return hash;
+}
+
+export function Avatar({
+  name,
+  kind = "user",
+  size = "md",
+  online,
+}: {
+  name: string;
+  kind?: "user" | "agent" | "system";
+  size?: "sm" | "md" | "lg";
+  online?: boolean;
+}) {
+  const hue = nameHue(name);
+  const colors =
+    kind === "system"
+      ? "linear-gradient(135deg, #3b4657, #202936)"
+      : `linear-gradient(135deg, hsl(${hue} 62% 54%), hsl(${(hue + 48) % 360} 68% 40%))`;
+  return (
+    <span className={`avatar avatar-${kind} avatar-${size}`} style={{ background: colors }}>
+      {initials(name)}
+      {kind === "agent" && online !== undefined ? (
+        <i className={`avatar-dot ${online ? "on" : "off"}`} aria-hidden="true" />
+      ) : null}
+    </span>
+  );
 }
 
 export function Empty({ children }: { children: ReactNode }) {

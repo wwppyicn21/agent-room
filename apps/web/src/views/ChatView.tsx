@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiClient, type Group, type Member, type MeResponse, type Message } from "../api";
 import { RealtimeClient } from "../realtime";
 import { mergeMessages, removeById } from "../state";
-import { Button, Empty, TextArea } from "../ui";
+import { Avatar, Button, Empty } from "../ui";
 import { formatTime } from "../format";
 
 function payloadObject(value: unknown): Record<string, unknown> {
@@ -25,9 +25,10 @@ interface ChatViewProps {
   group: Group;
   notify: (message: string) => void;
   onError: (error: unknown) => void;
+  onDebug: () => void;
 }
 
-export function ChatView({ api, me, group, notify, onError }: ChatViewProps) {
+export function ChatView({ api, me, group, notify, onError, onDebug }: ChatViewProps) {
   const [messages, setMessages] = useState<Message[]>([]);
   const [members, setMembers] = useState<Member[]>([]);
   const [presence, setPresence] = useState<Set<string>>(new Set());
@@ -45,6 +46,7 @@ export function ChatView({ api, me, group, notify, onError }: ChatViewProps) {
   const stickRef = useRef(true);
   const groupIdRef = useRef(group.id);
   groupIdRef.current = group.id;
+  const inputRef = useRef<HTMLTextAreaElement | null>(null);
 
   const load = useCallback(async () => {
     const groupId = group.id;
@@ -215,24 +217,52 @@ export function ChatView({ api, me, group, notify, onError }: ChatViewProps) {
     (member) => member.memberType === "agent" && (presence.has(member.memberId) || member.online),
   );
 
+  const insertMention = (name: string) => {
+    setInput((current) => {
+      const separator = current.length === 0 || current.endsWith(" ") ? "" : " ";
+      return `${current}${separator}@${name} `;
+    });
+    inputRef.current?.focus();
+  };
+
   return (
     <div className="chat">
-      <div className="chat-head">
-        <div className="row tight">
-          <span className={`dot ${state === "open" ? "online" : "off"}`} />
-          <span className="muted small">{state === "open" ? "实时已连接" : "连接中/已断开"}</span>
-        </div>
-        <div className="row tight">
-          {onlineAgents.map((member) => (
-            <span key={member.memberId} className="badge badge-accent">
-              ● {member.displayName}
+      <div className="topbar chat-topbar">
+        <div className="channel-title">
+          <div className="eyebrow">CHANNEL</div>
+          <div className="channel-line">
+            <span className="hash" aria-hidden="true">
+              #
             </span>
-          ))}
-          {onlineAgents.length === 0 && <span className="muted small">暂无在线 Agent</span>}
+            <h1>{group.name}</h1>
+          </div>
         </div>
-        {state !== "open" && connectionError && (
-          <span className="badge badge-danger">{connectionError}</span>
-        )}
+        <div className="channel-actions">
+          <label className="agent-picker">
+            <span>Default Agent</span>
+            <select
+              className="input"
+              value=""
+              onChange={(event) => {
+                if (event.target.value) insertMention(event.target.value);
+              }}
+            >
+              <option value="">选择要 @ 的 Agent</option>
+              {onlineAgents.map((member) => (
+                <option key={member.memberId} value={member.displayName}>
+                  {member.displayName}
+                </option>
+              ))}
+            </select>
+          </label>
+          <span className={`live-pill ${state}`} title={connectionError ?? undefined}>
+            <span className={`dot ${state === "open" ? "online" : "off"}`} />
+            {state === "open" ? "实时已连接" : "连接中…"}
+          </span>
+          <button className="btn btn-ghost" type="button" onClick={onDebug}>
+            Debug
+          </button>
+        </div>
       </div>
       <div className="chat-main">
         <div
@@ -244,6 +274,9 @@ export function ChatView({ api, me, group, notify, onError }: ChatViewProps) {
             stickRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
           }}
         >
+          {state !== "open" && connectionError && (
+            <div className="chat-connection-warning">{connectionError}</div>
+          )}
           {olderCursor !== null && (
             <button
               className="link small load-earlier"
@@ -272,37 +305,61 @@ export function ChatView({ api, me, group, notify, onError }: ChatViewProps) {
               加载更早消息
             </button>
           )}
-          {messages.length === 0 && <Empty>还没有消息，说点什么吧。</Empty>}
-          {messages.map((message) => (
-            <article key={message.id} className={`message ${message.senderType}`}>
-              <header>
-                <strong>{nameOf(message)}</strong>
-                <span className="muted small">{formatTime(message.createdAt)}</span>
-                {message.senderType !== "system" && (
-                  <>
-                    <button className="link small" onClick={() => setReplyTo(message)}>
-                      回复
-                    </button>
-                    {(message.senderId === me.id || me.role === "owner" || me.role === "admin") && (
-                      <button className="link small" onClick={() => void remove(message)}>
-                        删除
-                      </button>
+          {messages.length === 0 && <Empty>还没有消息。向 Agent 打个招呼吧。</Empty>}
+          {messages.map((message) => {
+            const senderName = nameOf(message);
+            const kind =
+              message.senderType === "agent"
+                ? "agent"
+                : message.senderType === "system"
+                  ? "system"
+                  : "user";
+            return (
+              <article key={message.id} className={`message ${message.senderType}`}>
+                <Avatar
+                  name={senderName}
+                  kind={kind}
+                  size="md"
+                  online={kind === "agent" ? presence.has(message.senderId) : undefined}
+                />
+                <div className="message-body">
+                  <header>
+                    <strong>{senderName}</strong>
+                    <span className={`role-tag ${kind}`}>
+                      {kind === "system" ? "system" : kind}
+                    </span>
+                    <span className="time">{formatTime(message.createdAt)}</span>
+                    {message.senderType !== "system" && (
+                      <span className="message-actions">
+                        <button className="link small" onClick={() => setReplyTo(message)}>
+                          回复
+                        </button>
+                        {(message.senderId === me.id ||
+                          me.role === "owner" ||
+                          me.role === "admin") && (
+                          <button className="link small" onClick={() => void remove(message)}>
+                            删除
+                          </button>
+                        )}
+                      </span>
                     )}
-                  </>
-                )}
-              </header>
-              {message.replyToMessageId && (
-                <div className="reply-quote">
-                  {(() => {
-                    const original = messages.find((item) => item.id === message.replyToMessageId);
-                    return original ? <>回复 {nameOf(original)}</> : <>回复「较早的消息」</>;
-                  })()}
+                  </header>
+                  {message.replyToMessageId && (
+                    <div className="reply-quote">
+                      {(() => {
+                        const original = messages.find(
+                          (item) => item.id === message.replyToMessageId,
+                        );
+                        return original ? <>回复 {nameOf(original)}</> : <>回复「较早的消息」</>;
+                      })()}
+                    </div>
+                  )}
+                  <div className="bubble">{message.content}</div>
+                  {message.hop > 0 && <div className="muted tiny">hop {message.hop}</div>}
                 </div>
-              )}
-              <div className="bubble">{message.content}</div>
-              {message.hop > 0 && <div className="muted tiny">hop {message.hop}</div>}
-            </article>
-          ))}
+              </article>
+            );
+          })}
           <div ref={bottomRef} />
         </div>
         <form className="composer" onSubmit={(event) => void send(event)}>
@@ -314,8 +371,24 @@ export function ChatView({ api, me, group, notify, onError }: ChatViewProps) {
               </button>
             </div>
           )}
-          <div className="row">
-            <TextArea
+          <div className="mention-row">
+            <span className="muted small">Mention</span>
+            {onlineAgents.map((member) => (
+              <button
+                key={member.memberId}
+                type="button"
+                className="mention-chip"
+                onClick={() => insertMention(member.displayName)}
+              >
+                @{member.displayName}
+              </button>
+            ))}
+            {onlineAgents.length === 0 && <span className="muted small">暂无在线 Agent</span>}
+          </div>
+          <div className="composer-row">
+            <textarea
+              ref={inputRef}
+              className="input textarea"
               value={input}
               placeholder={`以 ${me.displayName} 的身份发言…`}
               rows={2}
