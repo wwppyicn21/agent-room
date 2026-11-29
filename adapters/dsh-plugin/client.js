@@ -58,9 +58,14 @@ window.__ModuleLoader__.load({
       autoMapping: "Automatic mapping",
       autoMappingHint:
         "When a message arrives for a group without a mapping, create a DSH session in the default workspace and remember it.",
-      defaultWorkspace: "Default workspace path",
+      defaultWorkspace: "Default workspace",
       defaultWorkspaceHint:
-        "Absolute path used as the new session cwd. Leave empty to disable automatic session creation.",
+        "New sessions are created in this DSH workspace. Pick one of the workspaces already registered in DSH.",
+      defaultWorkspaceNone: "Select a workspace...",
+      defaultWorkspaceEmpty:
+        "No DSH workspace is registered yet. Create one from the sidebar first.",
+      legacyWorkspaceHint: "Legacy path (used only until you select a workspace):",
+      workspacePathHint: "Selected workspace path:",
       autoMap: "Create a session automatically for a new group",
     };
     const zh = {
@@ -102,8 +107,12 @@ window.__ModuleLoader__.load({
       copyFailed: "复制公钥失败。",
       autoMapping: "自动映射",
       autoMappingHint: "当未映射的群组收到消息时，在默认工作区创建 DSH 会话并记住该映射。",
-      defaultWorkspace: "默认工作区路径",
-      defaultWorkspaceHint: "作为新会话 cwd 的绝对路径。留空则关闭自动创建会话。",
+      defaultWorkspace: "默认工作区",
+      defaultWorkspaceHint: "新会话会创建在这个 DSH 工作区中。请选择 DSH 里已有的工作区。",
+      defaultWorkspaceNone: "选择工作区…",
+      defaultWorkspaceEmpty: "DSH 里还没有工作区。请先在侧边栏创建一个。",
+      legacyWorkspaceHint: "旧版路径（选择工作区后不再使用）：",
+      workspacePathHint: "所选工作区路径：",
       autoMap: "新群组首次收到消息时自动创建会话",
     };
 
@@ -139,6 +148,8 @@ window.__ModuleLoader__.load({
       return { groupId: "", sessionId: "", label: "" };
     }
 
+    const EMPTY_WORKSPACES = [];
+
     function SettingsPage(props) {
       const snapshot = props.useConfig((state) => state);
       const form = props.form;
@@ -147,6 +158,18 @@ window.__ModuleLoader__.load({
       const [error, setError] = React.useState("");
       const [notice, setNotice] = React.useState("");
       const [busy, setBusy] = React.useState(false);
+      const workspaceSource = props.workspaces && props.workspaces.list;
+      const workspaceItems = React.useSyncExternalStore(
+        React.useCallback(
+          (onChange) => (workspaceSource ? workspaceSource.subscribe(onChange) : () => {}),
+          [workspaceSource],
+        ),
+        React.useCallback(
+          () => (workspaceSource ? workspaceSource.getSnapshot().items : EMPTY_WORKSPACES),
+          [workspaceSource],
+        ),
+        () => EMPTY_WORKSPACES,
+      );
 
       const status = snapshot && snapshot.status;
       const revision = snapshot && snapshot.revision;
@@ -158,6 +181,7 @@ window.__ModuleLoader__.load({
           roomBaseUrl: value.roomBaseUrl || "",
           publicKey: value.publicKey || "",
           defaultWorkspace: value.defaultWorkspace || "",
+          defaultWorkspaceId: value.defaultWorkspaceId || "",
           autoMapNewGroups: value.autoMapNewGroups !== false,
           groups: arrayValue(value.groups).map((group) => ({
             groupId: group.groupId || "",
@@ -185,6 +209,14 @@ window.__ModuleLoader__.load({
       if (!draft) return null;
 
       const writable = Boolean(snapshot.writable) && !busy;
+      const selectedWorkspaceId =
+        draft.defaultWorkspaceId ||
+        (workspaceItems.find((workspace) => workspace.path === draft.defaultWorkspace)
+          ?.workspaceId ??
+          "");
+      const selectedWorkspace = workspaceItems.find(
+        (workspace) => workspace.workspaceId === selectedWorkspaceId,
+      );
       const updateRow = (index, field, value) => {
         setDraft((current) => ({
           ...current,
@@ -234,7 +266,12 @@ window.__ModuleLoader__.load({
         try {
           const accepted = await form.mutate([
             { op: "set", path: ["roomBaseUrl"], value: baseUrl },
-            { op: "set", path: ["defaultWorkspace"], value: draft.defaultWorkspace.trim() },
+            { op: "set", path: ["defaultWorkspaceId"], value: selectedWorkspaceId },
+            {
+              op: "set",
+              path: ["defaultWorkspace"],
+              value: selectedWorkspaceId ? "" : draft.defaultWorkspace.trim(),
+            },
             { op: "set", path: ["autoMapNewGroups"], value: Boolean(draft.autoMapNewGroups) },
             { op: "set", path: ["groups"], value: groups },
           ]);
@@ -364,19 +401,39 @@ window.__ModuleLoader__.load({
             "label",
             { style: { display: "block", marginTop: 12 } },
             h("span", { style: labelStyle }, t("defaultWorkspace")),
-            h("input", {
-              style: inputStyle,
-              value: draft.defaultWorkspace,
-              placeholder: "/data/work/agent-room",
-              disabled: !writable,
-              onChange: (event) =>
-                setDraft((current) => ({ ...current, defaultWorkspace: event.target.value })),
-            }),
+            h(
+              "select",
+              {
+                style: { ...inputStyle, appearance: "auto" },
+                value: selectedWorkspaceId,
+                disabled: !writable,
+                onChange: (event) =>
+                  setDraft((current) => ({
+                    ...current,
+                    defaultWorkspaceId: event.target.value,
+                    defaultWorkspace: event.target.value ? "" : current.defaultWorkspace,
+                  })),
+              },
+              h("option", { value: "" }, t("defaultWorkspaceNone")),
+              workspaceItems.map((workspace) =>
+                h(
+                  "option",
+                  { key: workspace.workspaceId, value: workspace.workspaceId },
+                  workspace.title || workspace.path,
+                ),
+              ),
+            ),
           ),
           h(
             "p",
             { style: { margin: "6px 0 0", fontSize: 12, opacity: 0.62 } },
-            t("defaultWorkspaceHint"),
+            selectedWorkspace
+              ? `${t("workspacePathHint")} ${selectedWorkspace.path}`
+              : draft.defaultWorkspace
+                ? `${t("legacyWorkspaceHint")} ${draft.defaultWorkspace}`
+                : workspaceItems.length === 0
+                  ? t("defaultWorkspaceEmpty")
+                  : t("defaultWorkspaceHint"),
           ),
           h(
             "label",
@@ -503,7 +560,7 @@ window.__ModuleLoader__.load({
     }
 
     return {
-      inject: ["slots", "locale", "configForms"],
+      inject: ["slots", "locale", "configForms", "workspaces"],
       apply(ctx) {
         ctx.effect(() => ctx.locale.register(NS, { en, zh }), "agent-room settings locale");
         ctx.effect(() => {
@@ -517,7 +574,12 @@ window.__ModuleLoader__.load({
                   id: "agent-room-settings",
                   order: 40,
                   locale: NS,
-                  inject: () => ({ form, hooks: { config: form }, namespaces }),
+                  inject: () => ({
+                    form,
+                    hooks: { config: form },
+                    namespaces,
+                    workspaces: ctx.workspaces,
+                  }),
                 },
                 DetailSection,
               ),

@@ -93,6 +93,7 @@ function makeHarness(
     turnTimeoutMs?: number;
     connectDelayMs?: number;
     defaultWorkspace?: string;
+    defaultWorkspaceId?: string;
     autoMapNewGroups?: boolean;
     publicKey?: string;
     createSessionId?: string;
@@ -145,6 +146,9 @@ function makeHarness(
       ...(options.defaultWorkspace === undefined
         ? {}
         : { defaultWorkspace: options.defaultWorkspace }),
+      ...(options.defaultWorkspaceId === undefined
+        ? {}
+        : { defaultWorkspaceId: options.defaultWorkspaceId }),
       ...(options.autoMapNewGroups === undefined
         ? {}
         : { autoMapNewGroups: options.autoMapNewGroups }),
@@ -739,6 +743,22 @@ describe("P0 turn isolation and reply ACK", () => {
     expect(restarted.controller.create).not.toHaveBeenCalled();
     expect(restarted.prompts[0]?.sessionId).toBe("ses_auto");
     await restarted.bridge.stop();
+  });
+
+  it("creates a session in the selected DSH workspace without an absolute path", async () => {
+    const harness = makeHarness([], {
+      defaultWorkspaceId: "61ec74e8-ad3d-40b4-85b4-4e88971ee985",
+    });
+    await harness.bridge.start();
+    await waitFor(() => harness.client.connected);
+
+    await harness.deliver(messageEvent({ groupId: "grp_workspace" }));
+
+    expect(harness.controller.create).toHaveBeenCalledWith({
+      workspaceId: "61ec74e8-ad3d-40b4-85b4-4e88971ee985",
+    });
+    expect(harness.prompts[0]?.sessionId).toBe("ses_auto");
+    await harness.bridge.stop();
   });
 
   it("does not auto-create a session without a default workspace", async () => {

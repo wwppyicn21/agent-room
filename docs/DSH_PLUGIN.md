@@ -24,7 +24,7 @@ pnpm --filter @room/dsh-plugin build
 ```
 
 安装后在侧边栏 **Plugins → Agent Room** 的插件详情页底部打开配置表单。表单直接
-编辑 `roomBaseUrl`、`publicKey`、`defaultWorkspace`、`autoMapNewGroups` 与 `groups`
+编辑 `roomBaseUrl`、`publicKey`、`defaultWorkspaceId`、`autoMapNewGroups` 与 `groups`
 （这些字段是 volatile，保存后无需重启插件，`RoomBridge` 每秒重新读取配置并应用；
 Room URL 变化时自动重连）。其余字段仍通过 profile patch / 配置文件设置，修改后需要
 重启插件。插件启动时会把本地 Ed25519 公钥幂等写入 profile patch 的 `publicKey`
@@ -34,24 +34,26 @@ Room URL 变化时自动重连）。其余字段仍通过 profile patch / 配置
 配置表单也可以手工填写 profile patch（`dsh.profile.bundles` 必须包含本 bundle），字段由
 `Config` schema 校验：
 
-| 字段               | 默认                    | 说明                                                        |
-| ------------------ | ----------------------- | ----------------------------------------------------------- |
-| `enabled`          | `true`                  | 关闭后插件仍加载但不连接                                    |
-| `roomBaseUrl`      | `http://127.0.0.1:8787` | Room Server 地址，仅本机/内网                               |
-| `agentKeyPath`     | 空                      | 本地 Ed25519 PKCS#8 PEM 路径；空则使用 profile 数据目录     |
-| `dataDir`          | 空                      | Delivery 状态目录；空则使用 `$DSH_PROFILE_DIR/agent-room`   |
-| `groups`           | `[]`                    | 显式 `{ groupId, sessionId, label }` 映射                   |
-| `publicKey`        | 空                      | 只读公钥（插件启动时写入；用于在 Room 注册）                |
-| `defaultWorkspace` | 空                      | 自动映射时传给 `sessionController.create({ cwd })` 的工作区 |
-| `autoMapNewGroups` | `true`                  | 未映射 Group 的首条消息自动创建并持久化映射                 |
-| `maxReplyChars`    | `8000`                  | 单条 Room 回复上限                                          |
-| `turnTimeoutMs`    | `900000`                | 等待一轮结束的上限                                          |
-| `replyPrefix`      | 空                      | 回复前缀（迁移期可选）                                      |
+| 字段                 | 默认                    | 说明                                                                                        |
+| -------------------- | ----------------------- | ------------------------------------------------------------------------------------------- |
+| `enabled`            | `true`                  | 关闭后插件仍加载但不连接                                                                    |
+| `roomBaseUrl`        | `http://127.0.0.1:8787` | Room Server 地址，仅本机/内网                                                               |
+| `agentKeyPath`       | 空                      | 本地 Ed25519 PKCS#8 PEM 路径；空则使用 profile 数据目录                                     |
+| `dataDir`            | 空                      | Delivery 状态目录；空则使用 `$DSH_PROFILE_DIR/agent-room`                                   |
+| `groups`             | `[]`                    | 显式 `{ groupId, sessionId, label }` 映射                                                   |
+| `publicKey`          | 空                      | 只读公钥（插件启动时写入；用于在 Room 注册）                                                |
+| `defaultWorkspaceId` | 空                      | 自动映射时传给 `sessionController.create({ workspaceId })` 的 DSH 工作区 id；设置页下拉选择 |
+| `defaultWorkspace`   | 空                      | 兼容旧配置的绝对路径；`defaultWorkspaceId` 为空时才回退到 `{ cwd }`                         |
+| `autoMapNewGroups`   | `true`                  | 未映射 Group 的首条消息自动创建并持久化映射                                                 |
+| `maxReplyChars`      | `8000`                  | 单条 Room 回复上限                                                                          |
+| `turnTimeoutMs`      | `900000`                | 等待一轮结束的上限                                                                          |
+| `replyPrefix`        | 空                      | 回复前缀（迁移期可选）                                                                      |
 
 映射规则：
 
 - 每个 Room Group 必须有显式映射，或满足自动映射条件（`autoMapNewGroups=true` 且
-  `defaultWorkspace` 非空）；自动映射会把 `{ groupId, sessionId, label: "auto" }` 持久化到
+  `defaultWorkspaceId` 或 `defaultWorkspace` 非空）；自动映射会把
+  `{ groupId, sessionId, label: "auto" }` 持久化到
   `deliveries.json` 的 `mappings`，重启后仍有效；
 - 同一个 Session 不能绑定多个 Group；自动创建 Session 时不传 `sessionId`，由 DSH 生成；
 - 显式映射的 Session 不存在时插件只告警并把 Delivery 标记为 failed，**不创建或猜测**；

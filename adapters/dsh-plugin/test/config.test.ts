@@ -7,6 +7,7 @@ describe("plugin config", () => {
       .dict;
     expect(dict.roomBaseUrl.meta?.volatile).toBe(true);
     expect(dict.groups.meta?.volatile).toBe(true);
+    expect(dict.defaultWorkspaceId.meta?.volatile).toBe(true);
   });
 
   it("resolves accessor values from volatile fields", () => {

@@ -29,6 +29,8 @@ export const Config = z.object({
   publicKey: z.string().default("").volatile(),
   /** Workspace path used to create a Session when a new group first speaks. */
   defaultWorkspace: z.string().default("").volatile(),
+  /** DSH workspace id used to create a Session when a new group first speaks. */
+  defaultWorkspaceId: z.string().default("").volatile(),
   /** Create and persist a mapping on the first message of an unmapped group. */
   autoMapNewGroups: z.boolean().default(true).volatile(),
   /** Hard cap for one Room reply. */
@@ -49,6 +51,7 @@ export type PluginConfig = {
   groups: { groupId: string; sessionId: string; label: string }[];
   publicKey: string;
   defaultWorkspace: string;
+  defaultWorkspaceId: string;
   autoMapNewGroups: boolean;
   maxReplyChars: number;
   turnTimeoutMs: number;
@@ -84,6 +87,9 @@ export function resolvePluginConfig(config: Partial<PluginConfig>): PluginConfig
     publicKey: (unwrap(source.publicKey as string | { get(): string } | undefined) ?? "").trim(),
     defaultWorkspace: (
       unwrap(source.defaultWorkspace as string | { get(): string } | undefined) ?? ""
+    ).trim(),
+    defaultWorkspaceId: (
+      unwrap(source.defaultWorkspaceId as string | { get(): string } | undefined) ?? ""
     ).trim(),
     autoMapNewGroups: config.autoMapNewGroups ?? true,
     groups: groups.map((group) => ({

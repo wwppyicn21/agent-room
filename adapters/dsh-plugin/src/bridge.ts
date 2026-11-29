@@ -375,7 +375,12 @@ export class RoomBridge {
   ): Promise<{ groupId: string; sessionId: string; label: string } | undefined> {
     const existing = this.mappings.get(groupId);
     if (existing) return existing;
-    if (!this.config.autoMapNewGroups || !this.config.defaultWorkspace) return undefined;
+    if (
+      !this.config.autoMapNewGroups ||
+      (!this.config.defaultWorkspaceId && !this.config.defaultWorkspace)
+    ) {
+      return undefined;
+    }
     let pending = this.creatingMappings.get(groupId);
     if (!pending) {
       pending = this.createMapping(groupId).finally(() => this.creatingMappings.delete(groupId));
@@ -389,7 +394,10 @@ export class RoomBridge {
   ): Promise<{ groupId: string; sessionId: string; label: string }> {
     const controller = this.deps.ctx.get("sessionController") as SessionControllerLike | undefined;
     if (!controller?.create) throw new Error("sessionController.create service is unavailable");
-    const created = await controller.create({ cwd: this.config.defaultWorkspace });
+    const target = this.config.defaultWorkspaceId
+      ? { workspaceId: this.config.defaultWorkspaceId }
+      : { cwd: this.config.defaultWorkspace };
+    const created = await controller.create(target);
     if (!created?.sessionId) throw new Error("sessionController.create returned no session");
     const mapping = { groupId, sessionId: created.sessionId, label: "auto" };
     this.mappings.set(groupId, mapping);
@@ -398,7 +406,9 @@ export class RoomBridge {
       createdAt: new Date(this.deps.now?.() ?? Date.now()).toISOString(),
     });
     this.logger.info(
-      `agent-room: created ${created.sessionId} in ${this.config.defaultWorkspace} for group ${groupId}`,
+      `agent-room: created ${created.sessionId} in ${
+        this.config.defaultWorkspaceId || this.config.defaultWorkspace
+      } for group ${groupId}`,
     );
     return mapping;
   }

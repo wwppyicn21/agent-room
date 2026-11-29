@@ -39,10 +39,11 @@ Group 的首条消息会在默认工作区创建 Session 并写回映射。
 
 - **Identity**：插件启动时把本地 Ed25519 公钥写入 profile patch 的 `publicKey`（只写一次），
   页面只读展示并支持 Copy；私钥不写入配置、日志或 Git。
-- **Default workspace / Auto-map new groups**：默认工作区用于自动创建 Session；开启自动映射后，
-  未映射 Group 的首条消息会调用 `sessionController.create({ cwd })`，把 `groupId → sessionId`
-  写入 `deliveries.json`（label `auto`），再投递 Prompt。
+- **Default workspace / Auto-map new groups**：默认工作区从 DSH 已注册的工作区下拉选择，保存的是
+  `workspaceId` 而不是绝对路径；开启自动映射后，未映射 Group 的首条消息会调用
+  `sessionController.create({ workspaceId })`，把 `groupId → sessionId` 写入 `deliveries.json`
+  （label `auto`），再投递 Prompt。旧的 `defaultWorkspace` 绝对路径仅作为兼容回退。
 - **Groups**：显式 Group→Session 映射（增删行、校验 groupId/sessionId 唯一）。
-- `roomBaseUrl`、`groups`、`publicKey`、`defaultWorkspace`、`autoMapNewGroups` 是 volatile：
+- `roomBaseUrl`、`groups`、`publicKey`、`defaultWorkspaceId`、`defaultWorkspace`、`autoMapNewGroups` 是 volatile：
   保存后插件不重启，`RoomBridge` 每秒读取新配置并应用；Room URL 变化时自动重连。
   其余字段通过 profile patch 配置，修改后重启插件生效。
