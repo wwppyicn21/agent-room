@@ -1688,7 +1688,7 @@ Plugin 侧 Room Tools 封装仍属 M7。
 
 已完成（本地可验证交付）：
 
-- Room Server 托管 Web 静态产物：`WEB_ROOT`、SPA 回退、`/api/*` 不回退、路径穿越拒绝（`apps/server/src/staticWeb.ts`，`static-web.test.ts` 5 例）；
+- Room Server 托管 Web 静态产物：`WEB_ROOT`、SPA 回退、`/api/*` 不回退、路径穿越拒绝（`apps/server/src/staticWeb.ts`，`static-web.test.ts` 6 例）；
 - 生产配置：`WEB_ROOT`、`TRUST_PROXY`，env 示例与 systemd `UMask=0077`；
 - 备份/恢复脚本：在线 SQLite `.backup`、`PRAGMA integrity_check`、sha256、保留轮换、恢复拒绝覆盖（`deployment/scripts/backup.sh`、`restore.sh`，`deployment-scripts.test.ts` 3 例）；
 - 升级/回滚：`switch-release.sh` 原子符号链接切换（测试覆盖切换与回滚）；
@@ -1969,6 +1969,7 @@ M9  Cloudflare + Mini PC 原生部署、SQLite 备份/恢复、JSON 数据导入
 | M7 | 未开始（由 ChatGPT 开发）；服务端 Agent Room Tools HTTP 已提供 | | | |
 | M8 | 实现完成（2026-11-26：React Web Client；2026-11-27 复审整改 + DSH 后续整改） | 9c26f8d | lint / typecheck / format / 43 files / 291 tests / build / Playwright E2E 9 例全过 | 记录见 docs/PROGRESS.md「M8」「M8 整改」「DSH 整改」、docs/WEB_CLIENT.md、docs/QUALITY_REVIEW_FOLLOWUP_2026-11-27.md；HEAD `fb005d2` 已 push，CI Run `46047104203` 全绿 |
 | M9 | 本地交付完成，目标机/Cloudflare 验收待执行 | pending | lint / typecheck / format / 50 files / 358 tests / build 全过；静态 Web（`WEB_ROOT`/SPA/路径穿越）、在线 WAL 备份+恢复、release 切换测试通过 | 记录见 `docs/PROGRESS.md`「M9 部署与迁移」、`docs/DEPLOYMENT.md`；目标机 Tunnel/Access/systemd/真实备份未验证 |
+| Windows 基线（2026-11-30） | 完成：pnpm 12 工作流、E:→H: 迁移、同源单进程、插件工作区下拉、群聊重复创建修复 | `dev/windows-baseline` → `main` | 53 files / 383 tests（Windows 全量 1 例 realtime 时序抖动，单跑通过）；E2E 15；lint / typecheck / format / build 通过 | 记录见 `docs/PROGRESS.md`「Windows 接管基线、同源部署与插件工作区选择」；生产 `WEB_ROOT` fail-fast；插件 `defaultWorkspaceId` |
 
 ---
 

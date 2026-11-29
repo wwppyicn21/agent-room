@@ -1288,28 +1288,20 @@ docs/ROADMAP.md
 
 # 12. Next Task
 
-当前下一个 Milestone：
+M0–M5 已完成；M6 协议与实机链路已通过，但卸载/更新实机验收仍未关闭；M7 未开始（由 ChatGPT
+开发）；M8 已实现，生产形态统一为 Server 同源托管；M9 本地交付完成，目标机/Cloudflare 验收待执行。
 
-```text
-M5 — Thread / Task Engine
-```
+当前没有进行中的 Milestone。下一步候选，按优先级：
 
-开始 M5 前：
+1. **M6 收尾**：在真实 DSH profile 上补 uninstall / update 验收，确认卸载后无残留、升级后
+   mapping/key/delivery 状态正确，再把 M6 标为完成。
+2. **M9 目标环境验收**：在目标机验证 systemd、备份恢复、Cloudflare Tunnel/Access、release 切换；
+   本机只能完成脚本与同源托管验证。
+3. **M7 Codex Plugin**：由 ChatGPT 继续；服务端 Agent WSS + HTTP Room Tools 已就绪。
+4. **回复链收敛**：目前只有方案，未改代码；开始前需要明确收敛规则与失败语义。
 
-1. 确认当前 Git Branch 与工作区；
-2. 阅读现有 Thread / Task 实现；
-3. 阅读 Database Schema；
-4. 阅读 Protocol；
-5. 阅读当前 API；
-6. 阅读 PLAN 中 M5 原始 Acceptance Criteria；
-7. 确认 M5 实施拆分；
-8. 优先定义 Task State Machine；
-9. 优先定义 Approval State Machine；
-10. 优先定义 Plugin 和 Web Client 共用 API Contract。
-
-先完成 M5 Phase 1 设计与 Schema，再开始服务层实现。
-
-不要开始 M6 或 M7。
+开始下一项前：确认分支与工作区；阅读 `docs/PROGRESS.md` 最新记录；先写验收标准，再改代码。
+不要在没有验收标准的情况下提前扩大范围。
 
 ---
 

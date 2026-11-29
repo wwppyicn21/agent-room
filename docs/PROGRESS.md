@@ -1,32 +1,32 @@
 # 实施记录
 
-## 当前进度总览（2026-11-27）
+## 当前进度总览（2026-11-30）
 
 | 里程碑 | 状态 |
 |---|---|
 | M0–M5 | 完成；M5 于 2026-11-25 验收（215 tests） |
-| M6 DSH Plugin | 实现与实机协议验证完成；bundle 已安装/启用，真实 Room 消息 → DSH Session → 回复链路通过；**卸载/更新实机验收未关闭** |
+| M6 DSH Plugin | 协议与真实 Room → DSH Session → 回复链路通过；默认工作区改为按 DSH workspace id 选择；**卸载/更新实机验收未关闭** |
 | M7 Codex Plugin | 未开始（用户交由 ChatGPT 开发）；服务端 Agent Room Tools HTTP 已就绪 |
-| M8 React Web Client | 实现完成（2026-11-26）：登录、群组/群聊、实时消息与 presence、Thread、Task/Approval、成员/角色、Agent/Key、用户、设置、Delivery 诊断、事件历史；浏览器 E2E 9 例通过 |
-| DSH 后续整改 | 完成（2026-11-27）：SQLite/配置权限、Realtime 发送失败清理、PendingTurn 超时持久化、DeliveryStore prune 提交；GitHub Actions Run `46047104203` 全绿 |
-| M9 Deployment | 未开始 |
+| M8 React Web Client | 完成；登录、群组/群聊、实时消息与 presence、Thread、Task/Approval、成员/角色、Agent/Key、用户、设置、Delivery 诊断、事件历史、Skill Center；生产形态统一为 Server 同源托管 |
+| M9 Deployment | 本地交付完成（静态 Web、备份/恢复、release 切换）；目标机 systemd/Tunnel/Access/真实备份恢复待验收 |
+| Windows 接管基线 | 完成（2026-11-30）：pnpm 12 工作流、E:→H: 盘符迁移、同源单进程、插件工作区下拉、群聊重复创建修复 |
 
-验证基线：**45 files / 307 tests**；`pnpm e2e` 9 passed；`lint` / `typecheck` / `format:check` / `build` 全部通过。
+验证基线：**53 files / 383 tests**；`pnpm e2e` 15 passed；`lint` / `typecheck` / `format:check` / `build` 全部通过。Windows 全量单测有 1 例 realtime presence 时序抖动（`apps/server/test/realtime.test.ts`），单跑通过；以 Linux CI 结果为准。
 
 服务端前置提交：`9dae94e`（浏览器实时 WebSocket）、`783ead7`（Agent HTTP Room Tools）、
 `1432b42`（Delivery 诊断 + Agent Presence）、`8b30fed`（用户管理端点）。
 
-已知缺口：M6 卸载/更新实机项；M7 未开始；
-M9 未开始；M4 skip 诊断事件；`request_task` 属 M7 Room Tools；审批过期扫描为单进程定时器；
-realtime ticket/presence 与连接限制为单进程实现。
+已知缺口：M6 卸载/更新实机项；M7 未开始；M9 目标机验收；M4 skip 诊断事件；
+`request_task` 属 M7 Room Tools；审批过期扫描为单进程定时器；realtime ticket/presence 与连接限制为单进程实现；
+回复链进一步收敛只有方案。
 
-## 后续计划（2026-11-27）
+## 后续计划（2026-11-30）
 
-1. **完成 DSH 整改 CI 验收**：获得 push 授权后在最新 HEAD 上跑 GitHub Actions；通过后再把复核项标为 PASS。
-2. **M6 收尾（可选）**：补 uninstall/update 实机流程与状态记录，再决定是否把 M6 标为 Completed。
+1. **M6 收尾**：在真实 DSH profile 补 uninstall/update 验收，确认 mapping/key/delivery 状态正确。
+2. **M9 目标环境验收**：systemd、备份恢复、Cloudflare Tunnel/Access、release 切换。
 3. **M7 Codex Plugin**：由 ChatGPT 继续；可直接使用 Agent WSS + HTTP Room Tools。
-4. **M8 体验补强**：附件、无限滚动、移动端布局；不改变现有权限模型。
-5. **M9 Deployment**：systemd 单实例、备份/恢复、Cloudflare Tunnel、观察与多实例边界评估。
+4. **回复链收敛**：先明确收敛规则与失败语义，再改代码。
+5. **Windows 稳定性**：realtime 测试在低内存/全量并行下的时序抖动，必要时继续降低并发或补等待。
 
 ## M0：仓库调查与基线冻结
 
@@ -1113,7 +1113,7 @@ M6 卸载/更新验收、M7、M9。
 
 本轮完成可本地验证的部署能力，目标机/Cloudflare 实装保留为待验收：
 
-- **静态 Web**：`apps/server/src/staticWeb.ts` 支持 `/`、`/assets/*`、SPA 回退、`/api/*` 不回退、路径穿越拒绝；配置 `WEB_ROOT`、`TRUST_PROXY`；`static-web.test.ts` 5 例。
+- **静态 Web**：`apps/server/src/staticWeb.ts` 支持 `/`、`/assets/*`、SPA 回退、`/api/*` 不回退、路径穿越拒绝；配置 `WEB_ROOT`、`TRUST_PROXY`；`static-web.test.ts` 6 例。
 - **备份/恢复**：`deployment/scripts/backup.sh` 在线 `.backup` + integrity_check + sha256 + 轮换；`restore.sh` 双重完整性检查、默认拒绝覆盖、`--force` 原子替换；`deployment-scripts.test.ts` 覆盖在线 WAL 备份、恢复、拒绝覆盖。
 - **升级/回滚**：`deployment/scripts/switch-release.sh` 原子切换 release 符号链接并保留旧版本，测试覆盖切换与回滚。
 - **运维**：`healthcheck.sh`、`agentroom-backup.service/timer`、`cloudflared` 配置模板、生产 env 示例、systemd hardening。
@@ -1158,3 +1158,33 @@ M6 卸载/更新验收、M7、M9。
 - **@ 定向**：消息中出现任一 Agent 的 `@displayName` 时，无论 `participationMode=all` 还是 `mention`，都只向被提到的在线 Agent 投递；被提到但离线时零投递，不回落到全员；只 @ 人类不缩小 fan-out。运行中 8787 实测 `@test` 只有 test Agent 回复。
 - **测试**：participation 30 例（新增 3 例 @ 定向）、plugin 52 例（bridge 42、store 6、config 3、integration 1）；全量 53 files / 380 tests。
 - **未完成**：回复链的进一步收敛只给出方案，未改代码；见本轮回复。
+
+## Windows 接管基线、同源部署与插件工作区选择（2026-11-30）
+
+本轮把 Windows 接管工作收束到可合并状态：
+
+- **Windows 基线**：使用 `.runtime` 自带的 Node 26.13.1 与用户提供的 pnpm 12.23.0（未安装 pnpm 10）；
+  `pnpm-workspace.yaml` 使用 `nodeLinker: hoisted`、`packageImportMethod: copy`、workspace 内 store/cache，
+  pnpm 12 用 `allowBuilds` 替代已移除的 `onlyBuiltDependencies`。`pnpm install --frozen-lockfile` 通过，
+  lockfile 未变。
+- **平台适配**：Windows 不再强制 POSIX `0600` mode（keys.ts 改为 ACL 语义）；deployment 脚本测试在
+  win32 跳过；Vitest Windows 超时提高到 60s；Playwright 改为 `data/agent-room-e2e`、清理脚本先于
+  webServer、直接调用 Node/Vite；`Button` 保持原生语义。
+- **盘符迁移 E: → H:**：修复 DSH profile 的 `link:`、`.modules.yaml` storeDir/virtualStoreDir、
+  profile pnpm-lock specifier 与仓库 `.modules.yaml`；DSH workspace 存储由 DSH 自动改写为 H:；
+  新增全局 git `safe.directory`。迁移后 Room Server、Web、插件重连与真实消息回复均通过。
+- **同源生产形态**：Server 作为唯一进程同时提供 API/WebSocket/静态前端（`WEB_ROOT`）；启动时
+  fail-fast 校验 `apps/web/dist/index.html`；release 切换同时要求 server 与 Web 产物；README、
+  `docs/WEB_CLIENT.md`、`docs/DEPLOYMENT.md` 统一为“开发 HMR 双终端、生产同源单进程”。
+  设计评估见 `docs/REPORT_SERVER_UI_COLOCATION.md`。
+- **插件默认工作区**：新增 volatile `defaultWorkspaceId`，设置页改为从 DSH `workspaces` 服务下拉选择，
+  保存 workspace id；`sessionController.create({ workspaceId })` 不再需要绝对路径；旧
+  `defaultWorkspace` 仅作兼容回退。实测 Room 消息 → Session → `收到` 回复通过。
+- **群聊重复创建修复**：侧栏创建按钮位于 form 内，原先 `onClick` + 默认 submit 触发两次 POST；
+  改为仅 `type="submit"`，并新增 E2E 回归（UI/API 均只创建一个群）。
+
+验证：`pnpm test` 53 files / 383 tests（Windows 全量 375 passed + 7 skipped + 1 例 realtime 时序抖动，
+单跑 9/9）；`pnpm e2e` 15 passed（Chrome channel）；`lint` / `typecheck` / `format:check` / `build` 通过。
+同源冒烟：`/`、SPA 路由返回 HTML，`/api/v1/auth-info` 返回 JSON，坏 `WEB_ROOT` 启动即失败。
+
+未完成：M6 卸载/更新实机验收；插件设置页下拉框的最终视觉确认；CI Linux 全量结果。

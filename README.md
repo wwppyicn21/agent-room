@@ -6,27 +6,33 @@
 
 ## 状态
 
-**M8 实现完成、M6 协议与实机链路已验证**（2026-11-27；M6 卸载/更新实机验收未关闭，M7 未开始）：M1 骨架、M2 Room Core、M3 身份认证（Dev Auth / Cloudflare Access、RBAC、Owner bootstrap、Ed25519 Agent 密钥、Challenge/Response、Agent WSS、在线租约、durable inbox/ack）、M4 AI 自主群聊（participationMode、在线投递、Agent reply/skip、hop / 每 root 回复预算 / 每分钟限流、防自我触发与群组隔离）、M5 Thread / Task Engine（Thread 详情与隔离消息流 / 日志、Thread 消息定向投递、Task 状态机、Progress、Pause/Resume/Cancel、Approval 过期一致性 / assignee 定向投递、Workspace Policy、Agent 重启恢复、Agent Group 权限撤销、Message 幂等一致性、Task 转换并发守卫、持久化 Agent 取消指令 / ACK、结果/失败摘要回流、REST API + OpenAPI 契约测试）与 Agent SDK 已就绪；M6 DSH Plugin 提供显式 Group→Session 映射、Message/Thread/Task 上下文桥接、持久化 Delivery 幂等与重连恢复，并已在 web profile 实机验证；**53 个测试文件 / 380 个测试通过，Playwright 浏览器 E2E 14 例通过**。M8 React Web Client（`apps/web`）已实现：登录（dev / Access）、群组列表与群聊、实时消息与在线 Agent、Thread、Task Board 与审批、成员/角色、Agent 与 Key 管理、用户管理、群组设置、Delivery 诊断与事件历史，以及 Skill Center（Group 级 Skill 的创建、筛选、分配与删除）。2026-11-26 完成质量整改：WebSocket 权限生命周期与 Ticket 二次验证、Origin/连接/频率限制、DSH Plugin 未完成回复持久化与重启恢复、DeliveryStore 串行写入与保留期清理、Playwright E2E 与 CI 加固（见 `docs/QUALITY_REVIEW_REMEDIATION.md`）。2026-11-27 完成 M8 复审整改：普通成员任务页与群组范围 Agent 查询、WebSocket `events.seq` 断点（消息历史返回 `eventCursor`），见 `docs/PROGRESS.md`「M8 整改」。2026-11-27 完成 DSH 插件与服务器整改复核：SQLite 与配置权限收紧、Realtime 发送失败清理、PendingTurn 超时持久化、DeliveryStore prune 提交（见 `docs/QUALITY_REVIEW_FOLLOWUP_2026-11-27.md`）；最新 HEAD 的 GitHub Actions 已通过（Run `46047104203`）。2026-11-27 完成代码审查修复（P0-01..P3-04）：真实 Agent Token 认证、Diagnostics Delivery DTO、DSH 回合关联/取消/断线补发/停止竞态、Origin 生产默认值、成员页权限拆分、消息历史向前分页、readonly 删除限制、Task 幂等事务、Group PATCH 原子化、消息 cursor 校验、RealtimeHub 实例状态、Agent 帧上限/offline 语义、CSS/回复引用/API 类型/死分支清理；见 `docs/PROGRESS.md`「代码审查修复」。2026-11-28 完成第三轮审查整改（Agent 禁用保护、ZodError 400、归档群只读、DSH Turn 状态保护/retryPrompt/多回合匹配/Command 重投/回复隔离、Web 权限与切群竞态、创建状态码/Key 归属/Delivery 校验/Presence 过期/Member 查询、App Toast），记录见 `docs/PROGRESS.md`「第三轮审查整改」；2026-11-28 完成第二轮审查整改（Owner 权限、DSH Turn 隔离/取消/服务端 ACK、Web 布局与切群竞态、回复预算、TTL、查询校验、错误帧等），提交 `6249863`，记录见 `docs/SECOND_REVIEW_REMEDIATION.md`。
+**M8 实现完成、M6 协议与实机链路已验证**（2026-11-27；M6 卸载/更新实机验收未关闭，M7 未开始）：M1 骨架、M2 Room Core、M3 身份认证（Dev Auth / Cloudflare Access、RBAC、Owner bootstrap、Ed25519 Agent 密钥、Challenge/Response、Agent WSS、在线租约、durable inbox/ack）、M4 AI 自主群聊（participationMode、在线投递、Agent reply/skip、hop / 每 root 回复预算 / 每分钟限流、防自我触发与群组隔离）、M5 Thread / Task Engine（Thread 详情与隔离消息流 / 日志、Thread 消息定向投递、Task 状态机、Progress、Pause/Resume/Cancel、Approval 过期一致性 / assignee 定向投递、Workspace Policy、Agent 重启恢复、Agent Group 权限撤销、Message 幂等一致性、Task 转换并发守卫、持久化 Agent 取消指令 / ACK、结果/失败摘要回流、REST API + OpenAPI 契约测试）与 Agent SDK 已就绪；M6 DSH Plugin 提供显式 Group→Session 映射、Message/Thread/Task 上下文桥接、持久化 Delivery 幂等与重连恢复，并已在 web profile 实机验证；**53 个测试文件 / 383 个测试，Playwright 浏览器 E2E 15 例通过（Windows 全量 1 例 realtime 时序抖动，单跑通过；以 Linux CI 为准）**。M8 React Web Client（`apps/web`）已实现：登录（dev / Access）、群组列表与群聊、实时消息与在线 Agent、Thread、Task Board 与审批、成员/角色、Agent 与 Key 管理、用户管理、群组设置、Delivery 诊断与事件历史，以及 Skill Center（Group 级 Skill 的创建、筛选、分配与删除）。2026-11-26 完成质量整改：WebSocket 权限生命周期与 Ticket 二次验证、Origin/连接/频率限制、DSH Plugin 未完成回复持久化与重启恢复、DeliveryStore 串行写入与保留期清理、Playwright E2E 与 CI 加固（见 `docs/QUALITY_REVIEW_REMEDIATION.md`）。2026-11-27 完成 M8 复审整改：普通成员任务页与群组范围 Agent 查询、WebSocket `events.seq` 断点（消息历史返回 `eventCursor`），见 `docs/PROGRESS.md`「M8 整改」。2026-11-27 完成 DSH 插件与服务器整改复核：SQLite 与配置权限收紧、Realtime 发送失败清理、PendingTurn 超时持久化、DeliveryStore prune 提交（见 `docs/QUALITY_REVIEW_FOLLOWUP_2026-11-27.md`）；最新 HEAD 的 GitHub Actions 已通过（Run `46047104203`）。2026-11-27 完成代码审查修复（P0-01..P3-04）：真实 Agent Token 认证、Diagnostics Delivery DTO、DSH 回合关联/取消/断线补发/停止竞态、Origin 生产默认值、成员页权限拆分、消息历史向前分页、readonly 删除限制、Task 幂等事务、Group PATCH 原子化、消息 cursor 校验、RealtimeHub 实例状态、Agent 帧上限/offline 语义、CSS/回复引用/API 类型/死分支清理；见 `docs/PROGRESS.md`「代码审查修复」。2026-11-28 完成第三轮审查整改（Agent 禁用保护、ZodError 400、归档群只读、DSH Turn 状态保护/retryPrompt/多回合匹配/Command 重投/回复隔离、Web 权限与切群竞态、创建状态码/Key 归属/Delivery 校验/Presence 过期/Member 查询、App Toast），记录见 `docs/PROGRESS.md`「第三轮审查整改」；2026-11-28 完成第二轮审查整改（Owner 权限、DSH Turn 隔离/取消/服务端 ACK、Web 布局与切群竞态、回复预算、TTL、查询校验、错误帧等），提交 `6249863`，记录见 `docs/SECOND_REVIEW_REMEDIATION.md`。
 
 REST API（groups / messages / threads / tasks / approvals / workspaces / events / delivery 诊断 + Agent 恢复端点 + Agent HTTP Room Tools）见 `docs/openapi.yaml`；React Web UI 见 `docs/WEB_CLIENT.md`；DSH Plugin（`adapters/dsh-plugin`，显式 Group→Session 映射、Delivery 幂等、恢复）见 `docs/DSH_PLUGIN.md`；浏览器实时 WebSocket（一次性 ticket、Group 订阅、`events.seq` 断点续传）见 `docs/REALTIME.md`；React Web Client 见 `docs/WEB_CLIENT.md`。Agent 通过已认证的 WebSocket 接收事件并发送消息；Task 执行端点（start / progress / complete / approvals）与 Agent 恢复端点（active tasks / thread history）接受 Agent Bearer 会话 token。
 
 ## 快速开始
 
+开发模式（HMR，两个终端）：
+
 ```bash
 pnpm install
 pnpm db:init          # 建库并执行 Drizzle migration
-pnpm dev              # 开发模式，默认 http://127.0.0.1:8787
+pnpm dev              # Server，默认 http://127.0.0.1:8787
 
-# 另一个终端：Web 客户端
+# 另一个终端：Web 客户端（Vite HMR）
 pnpm --filter @room/web dev   # http://127.0.0.1:5173，/api 代理到 8787
 ```
 
-生产式启动：
+生产式本地运行（单进程、单端口、同源）：
 
 ```bash
 pnpm build
-DATABASE_PATH=/var/lib/agentroom/room.db pnpm start
+WEB_ROOT=apps/web/dist DATABASE_PATH=./data/room.db pnpm start
+# 浏览器只访问 http://127.0.0.1:8787
 ```
+
+`WEB_ROOT` 指向构建后的 Web 目录；Server 同时提供 API、WebSocket 和静态前端。
+生产部署见 `docs/DEPLOYMENT.md`。
 
 探针：`GET /healthz`（存活）、`GET /readyz`（数据库可用）；WebSocket 探针：`ws://127.0.0.1:8787/ws`（发送 `{"type":"ping"}` 得到 `pong`）。
 
@@ -36,6 +42,7 @@ DATABASE_PATH=/var/lib/agentroom/room.db pnpm start
 - 人类认证：`AUTH_MODE=dev|access`（生产只允许 `access`；`dev` 只允许 `HOST` 为 `127.0.0.1` / `localhost` / `::1`）、`ACCESS_TEAM_DOMAIN`、`ACCESS_AUDIENCE`、`BOOTSTRAP_OWNER_EMAIL`
 - Agent 会话：`AGENT_SESSION_TTL_MS`、`AGENT_CHALLENGE_TTL_MS`、`AGENT_PRESENCE_TTL_MS`、`AGENT_HEARTBEAT_MS`、`AGENT_SOCKET_TICKET_TTL_MS`
 - Agent 发言：由群组 `allowAgentMessages`、`participationMode`、`maxHops`、`maxRepliesPerRoot`、`maxAgentMessagesPerMinute` 在服务端强制（无全局开关）
+- 静态 Web：`WEB_ROOT`（生产同源托管目录；未设置时只提供 API）、`TRUST_PROXY`（仅在本机 cloudflared 后启用）
 
 开发模式示例（`AUTH_MODE=dev`，`BOOTSTRAP_OWNER_EMAIL=you@example.com`）：
 
