@@ -79,4 +79,10 @@ describe("production static web", () => {
     expect(response.statusCode).toBe(404);
     expect(response.json()).toMatchObject({ error: { code: "not_found" } });
   });
+
+  it("fails fast when WEB_ROOT has no index.html", async () => {
+    const root = mkdtempSync(join(tmpdir(), "agent-room-web-empty-"));
+    cleanups.push(() => rmSync(root, { recursive: true, force: true }));
+    await expect(setup(root)).rejects.toThrow(/does not contain index\.html/);
+  });
 });

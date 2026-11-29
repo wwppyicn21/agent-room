@@ -81,9 +81,10 @@ describe.skipIf(process.platform === "win32")("deployment release switching", ()
     const releases = join(dir, "releases");
     const link = join(dir, "current");
     for (const id of ["r1", "r2"]) {
-      const release = join(releases, id, "apps/server/dist");
-      execFileSync("mkdir", ["-p", release]);
-      execFileSync("touch", [join(release, "main.js")]);
+      const server = join(releases, id, "apps/server/dist");
+      const web = join(releases, id, "apps/web/dist");
+      execFileSync("mkdir", ["-p", server, web]);
+      execFileSync("touch", [join(server, "main.js"), join(web, "index.html")]);
     }
     run("switch-release.sh", [releases, "r1", link]);
     expect(execFileSync("readlink", ["-f", link], { encoding: "utf8" }).trim()).toBe(
@@ -97,5 +98,16 @@ describe.skipIf(process.platform === "win32")("deployment release switching", ()
     expect(execFileSync("readlink", ["-f", link], { encoding: "utf8" }).trim()).toBe(
       join(releases, "r1"),
     );
+  });
+
+  it("rejects a release without the Web build", () => {
+    const dir = mkdtempSync(join(tmpdir(), "agent-room-release-"));
+    cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
+    const releases = join(dir, "releases");
+    const link = join(dir, "current");
+    const server = join(releases, "api-only", "apps/server/dist");
+    execFileSync("mkdir", ["-p", server]);
+    execFileSync("touch", [join(server, "main.js")]);
+    expect(() => run("switch-release.sh", [releases, "api-only", link])).toThrow();
   });
 });

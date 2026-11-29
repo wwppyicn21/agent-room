@@ -57,6 +57,8 @@ sudo systemctl restart agentroom
 ```
 
 `switch-release.sh` 原子切换符号链接，并保留旧 release；失败时可直接指回旧目录。
+它同时要求 `apps/server/dist/main.js` 与 `apps/web/dist/index.html`，缺少 Web 构建的
+release 会被拒绝，避免切到“只有 API 没有 UI”的版本。
 
 ## 3. systemd
 
@@ -92,7 +94,8 @@ REALTIME_ALLOWED_ORIGINS=https://room.example.com
 ```
 
 `WEB_ROOT` 由 Room Server 直接托管 Web 构建产物：`/`、`/assets/*`、SPA 路由回退；
-`/api/*` 永不回退为 HTML。`TRUST_PROXY=true` 仅应在本地 cloudflared 后启用。
+`/api/*` 永不回退为 HTML。启动时会校验 `WEB_ROOT/index.html`，缺失就直接退出并打印
+明确错误，不会静默返回 JSON 404。`TRUST_PROXY=true` 仅应在本地 cloudflared 后启用。
 
 ## 5. Cloudflare Tunnel 与 Access
 

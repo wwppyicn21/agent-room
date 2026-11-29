@@ -13,6 +13,10 @@ TARGET="$RELEASES/$RELEASE"
   echo "switch-release: not a built release: $TARGET" >&2
   exit 1
 }
+[[ -f "$TARGET/apps/web/dist/index.html" ]] || {
+  echo "switch-release: release has no Web build: $TARGET/apps/web/dist/index.html" >&2
+  exit 1
+}
 PREVIOUS=$(readlink -f "$LINK" 2>/dev/null || true)
 mkdir -p "$(dirname "$LINK")"
 TMP="$LINK.tmp.$$"

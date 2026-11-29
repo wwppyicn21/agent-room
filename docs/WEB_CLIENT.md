@@ -5,6 +5,8 @@
 
 ## 运行
 
+开发模式（HMR，两个终端）：
+
 ```bash
 # Server（默认 127.0.0.1:8787，dev auth 示例）
 AUTH_MODE=dev BOOTSTRAP_OWNER_EMAIL=owner@example.com pnpm dev
@@ -13,13 +15,19 @@ AUTH_MODE=dev BOOTSTRAP_OWNER_EMAIL=owner@example.com pnpm dev
 pnpm --filter @room/web dev
 ```
 
-Vite 将 `/api` 代理到 `http://127.0.0.1:8787`（含 WebSocket upgrade）。生产构建：
+Vite 将 `/api` 代理到 `http://127.0.0.1:8787`（含 WebSocket upgrade），仅用于开发。
+
+生产式同源运行：
 
 ```bash
-pnpm --filter @room/web build   # 输出 apps/web/dist
+pnpm build                      # 输出 apps/web/dist 与 apps/server/dist
+WEB_ROOT=apps/web/dist DATABASE_PATH=./data/room.db pnpm start
+# 浏览器只访问 http://127.0.0.1:8787
 ```
 
-当前生产部署仍以 Server 为主；Web 静态文件的同源托管与 systemd 化属于 M9。
+生产由 Room Server 直接托管 `WEB_ROOT`：`/`、`/assets/*`、SPA 路由回退；
+`/api/*` 永不回退为 HTML。启动时会校验 `WEB_ROOT/index.html`，缺失则直接失败，
+不会静默变成 JSON 404。
 
 ## 视觉布局（第一阶段）
 

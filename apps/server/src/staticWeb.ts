@@ -58,6 +58,18 @@ export function spaFallback(root: string): WebAsset | null {
   return resolveWebAsset(root, "/index.html");
 }
 
+/**
+ * A configured WEB_ROOT must contain a built index.html. Without this check a
+ * missing/renamed build directory silently turns every page into JSON 404.
+ */
+export function assertWebRoot(root: string): void {
+  if (!resolveWebAsset(root, "/index.html")) {
+    throw new Error(
+      `WEB_ROOT ${resolve(root)} does not contain index.html; run "pnpm build" or fix WEB_ROOT`,
+    );
+  }
+}
+
 export function sendWebAsset(reply: import("fastify").FastifyReply, asset: WebAsset): unknown {
   reply.header("content-type", asset.contentType);
   reply.header("x-content-type-options", "nosniff");

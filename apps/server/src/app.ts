@@ -13,7 +13,7 @@ import { registerAgentRoutes } from "./routes/agent.js";
 import { registerHttpRoutes } from "./routes/http.js";
 import { registerRoomRoutes } from "./routes/room.js";
 import { registerRealtimeRoutes } from "./routes/realtime.js";
-import { resolveWebAsset, spaFallback, sendWebAsset } from "./staticWeb.js";
+import { assertWebRoot, resolveWebAsset, spaFallback, sendWebAsset } from "./staticWeb.js";
 
 /**
  * Access logs must never contain upgrade tickets (or any query string), so the
@@ -54,6 +54,8 @@ export async function buildApp({
   now,
   accessVerifier: injectedAccessVerifier,
 }: BuildAppOptions): Promise<FastifyInstance> {
+  if (config.webRoot) assertWebRoot(config.webRoot);
+
   const app = Fastify({
     trustProxy: config.trustProxy,
     logger: {
