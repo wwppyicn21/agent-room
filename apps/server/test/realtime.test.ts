@@ -43,7 +43,7 @@ class Frames {
     });
   }
 
-  next(timeoutMs = 4_000): Promise<Record<string, unknown>> {
+  next(timeoutMs = 10_000): Promise<Record<string, unknown>> {
     const queued = this.queue.shift();
     if (queued) return Promise.resolve(queued);
     return new Promise((resolve, reject) => {
@@ -56,7 +56,7 @@ class Frames {
     });
   }
 
-  async nextOf(type: string, timeoutMs = 4_000): Promise<Record<string, unknown>> {
+  async nextOf(type: string, timeoutMs = 10_000): Promise<Record<string, unknown>> {
     const deadline = Date.now() + timeoutMs;
     for (;;) {
       const frame = await this.next(Math.max(1, deadline - Date.now()));
@@ -81,7 +81,7 @@ class Frames {
     });
   }
 
-  closeEvent(timeoutMs = 4_000): Promise<{ code?: number; reason?: string }> {
+  closeEvent(timeoutMs = 10_000): Promise<{ code?: number; reason?: string }> {
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => reject(new Error("timed out waiting for close")), timeoutMs);
       this.closers.push((event) => {

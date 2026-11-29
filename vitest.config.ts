@@ -2,6 +2,9 @@ import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
 
 const resolveWorkspace = (path: string) => fileURLToPath(new URL(path, import.meta.url));
+// Windows filesystem and SQLite writes are slower; heavily seeded tests can
+// exceed the 20s Linux budget when the suite runs in parallel.
+const isWindows = process.platform === "win32";
 
 export default defineConfig({
   test: {
@@ -11,8 +14,8 @@ export default defineConfig({
       "adapters/**/test/**/*.test.ts",
     ],
     environment: "node",
-    testTimeout: 20_000,
-    hookTimeout: 20_000,
+    testTimeout: isWindows ? 60_000 : 20_000,
+    hookTimeout: isWindows ? 60_000 : 20_000,
   },
   resolve: {
     alias: {

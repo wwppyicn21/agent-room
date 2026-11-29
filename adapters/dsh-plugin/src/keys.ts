@@ -22,7 +22,9 @@ export interface AgentKeyPair {
  */
 export async function loadAgentKey(keyPath: string): Promise<AgentKeyPair> {
   const info = await stat(keyPath);
-  if ((info.mode & 0o077) !== 0) {
+  // Windows reports synthetic POSIX mode bits (typically 0o666) and protects
+  // agent keys with ACLs instead, so only enforce the mode check on POSIX.
+  if (process.platform !== "win32" && (info.mode & 0o077) !== 0) {
     throw new Error(`agent key ${keyPath} must not be readable by group/other (chmod 600)`);
   }
   const pem = await readFile(keyPath, "utf8");

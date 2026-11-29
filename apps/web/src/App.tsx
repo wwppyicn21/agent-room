@@ -75,6 +75,9 @@ export function App() {
   const [toast, setToast] = useState("");
   const [email, setEmail] = useState(localStorage.getItem(STORAGE_EMAIL) ?? "");
   const [groupName, setGroupName] = useState("");
+  // The boot probe starts before the login form is usable. If the user logs in
+  // while it is still in flight, its 401 must not overwrite the fresh session.
+  const authEpoch = useRef(0);
 
   const group = groups.find((item) => item.id === groupId) ?? null;
 
@@ -115,18 +118,19 @@ export function App() {
 
   useEffect(() => {
     let active = true;
+    const epoch = ++authEpoch.current;
     void (async () => {
       try {
         const info = await api.authInfo();
-        if (active) setAuthMode(info.authMode);
+        if (active && authEpoch.current === epoch) setAuthMode(info.authMode);
         const current = await api.me();
-        if (!active) return;
+        if (!active || authEpoch.current !== epoch) return;
         setMe(current);
         await loadGroups();
       } catch {
-        if (active) setMe(null);
+        if (active && authEpoch.current === epoch) setMe(null);
       } finally {
-        if (active) setLoading(false);
+        if (active && authEpoch.current === epoch) setLoading(false);
       }
     })();
     return () => {
@@ -159,19 +163,24 @@ export function App() {
   }, [api, groupId]);
 
   const login = async () => {
+    const epoch = ++authEpoch.current;
     setError("");
     try {
       api.setDevEmail(email.trim() || null);
       localStorage.setItem(STORAGE_EMAIL, email.trim());
       const current = await api.me();
+      if (authEpoch.current !== epoch) return;
       setMe(current);
       await loadGroups();
     } catch (err) {
-      setError(describeError(err));
+      if (authEpoch.current === epoch) setError(describeError(err));
+    } finally {
+      if (authEpoch.current === epoch) setLoading(false);
     }
   };
 
   const logout = () => {
+    authEpoch.current += 1;
     api.setDevEmail(null);
     localStorage.removeItem(STORAGE_EMAIL);
     setMe(null);

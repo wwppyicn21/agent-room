@@ -24,3 +24,10 @@ adapters/dsh-plugin/lib/
 
 test-results/
 playwright-report/
+
+# Local toolchain, package store, downloaded archives and credentials.
+.runtime/
+.pnpm-store/
+.pnpm-cache/
+tools/
+github-apikey.txt

@@ -1,10 +1,19 @@
 import { defineConfig } from "@playwright/test";
-import { mkdirSync, rmSync } from "node:fs";
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
 
-const E2E_DIR = "/tmp/agent-room-e2e";
-// Test-only database; never point this at the real profile or production data.
-rmSync(E2E_DIR, { recursive: true, force: true });
+// Keep the test-only database inside the workspace. It is gitignored and never
+// points at the real profile or production data. Playwright loads this config
+// again in every worker *after* the web servers are up, so deleting the
+// directory here fails on Windows while SQLite holds the files; `pnpm e2e`
+// clears it with scripts/clean-e2e.mjs before Playwright starts.
+const E2E_DIR = join(process.cwd(), "data", "agent-room-e2e");
 mkdirSync(E2E_DIR, { recursive: true });
+
+// Playwright 1.65 pins chromium-1255; allow a locally installed Chrome/Edge or
+// an explicit executable when the matching browser bundle is unavailable.
+const channel = process.env.PW_CHANNEL;
+const executablePath = process.env.PW_CHROMIUM_EXECUTABLE;
 
 export default defineConfig({
   testDir: "./e2e",
@@ -18,10 +27,12 @@ export default defineConfig({
     baseURL: "http://127.0.0.1:5173",
     headless: true,
     trace: "retain-on-failure",
+    ...(channel ? { channel } : {}),
+    ...(executablePath ? { launchOptions: { executablePath } } : {}),
   },
   webServer: [
     {
-      command: "node apps/server/dist/main.js",
+      command: `"${process.execPath}" apps/server/dist/main.js`,
       url: "http://127.0.0.1:8787/healthz",
       reuseExistingServer: !process.env.CI,
       timeout: 60_000,
@@ -35,7 +46,10 @@ export default defineConfig({
       },
     },
     {
-      command: "pnpm --filter @room/web dev --host 127.0.0.1 --port 5173",
+      // Run Vite directly: pnpm 12 can crash while spawning script shims on
+      // Windows, and this path is identical on CI.
+      command: `"${process.execPath}" "${join(process.cwd(), "node_modules", "vite", "bin", "vite.js")}" --host 127.0.0.1 --port 5173`,
+      cwd: join(process.cwd(), "apps", "web"),
       url: "http://127.0.0.1:5173",
       reuseExistingServer: !process.env.CI,
       timeout: 60_000,

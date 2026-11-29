@@ -217,7 +217,7 @@ function startTurn(harness: Harness, sessionId: string, eventId: string, turnNum
   });
 }
 
-async function waitFor(check: () => boolean, timeoutMs = 2_000): Promise<void> {
+async function waitFor(check: () => boolean, timeoutMs = 10_000): Promise<void> {
   const started = Date.now();
   while (!check()) {
     if (Date.now() - started > timeoutMs) throw new Error("condition not reached");
@@ -302,12 +302,16 @@ describe("DSH plugin bridge", () => {
   });
 
   it("clears pending timers on stop without marking the turn failed", async () => {
-    const harness = makeHarness([{ groupId: "grp_a", sessionId: "ses_a" }], { turnTimeoutMs: 40 });
+    // Keep enough slack for a loaded CI/Windows machine to reach stop(), while
+    // the post-stop wait still outlives the timeout if the timer leaked.
+    const harness = makeHarness([{ groupId: "grp_a", sessionId: "ses_a" }], {
+      turnTimeoutMs: 5_000,
+    });
     await harness.bridge.start();
     await waitFor(() => harness.client.connected);
     await harness.deliver(messageEvent());
     await harness.bridge.stop();
-    await new Promise((resolve) => setTimeout(resolve, 80));
+    await new Promise((resolve) => setTimeout(resolve, 5_200));
     expect(harness.bridge.deliveryStore.getTurn("evd_1")?.state).toBe("awaiting_response");
   });
 
@@ -492,18 +496,21 @@ describe("config, keys and delivery store", () => {
     ).toThrow(/more than one group/);
   });
 
-  it("creates and reloads a 0600 Ed25519 key", async () => {
+  it("creates and reloads an Ed25519 key", async () => {
     const dir = mkdtempSync(join(tmpdir(), "room-dsh-key-"));
     const path = join(dir, "agent-key.pem");
     const first = await ensureAgentKey(path);
     expect(first.fingerprint).toMatch(/^[0-9a-f]{64}$/);
-    expect(statSync(path).mode & 0o777).toBe(0o600);
     const second = await loadAgentKey(path);
     expect(second.fingerprint).toBe(first.fingerprint);
     expect(readFileSync(path, "utf8")).toContain("BEGIN PRIVATE KEY");
 
-    chmodSync(path, 0o644);
-    await expect(loadAgentKey(path)).rejects.toThrow(/chmod 600/);
+    // Windows has no POSIX mode bits; key protection is ACL-based there.
+    if (process.platform !== "win32") {
+      expect(statSync(path).mode & 0o777).toBe(0o600);
+      chmodSync(path, 0o644);
+      await expect(loadAgentKey(path)).rejects.toThrow(/chmod 600/);
+    }
   });
 
   it("writes delivery state atomically and reloads it", async () => {
@@ -777,8 +784,10 @@ describe("P0 turn isolation and reply ACK", () => {
   });
 
   it("lets turn B run after turn A timed out, and ignores A's late reply", async () => {
+    // A must time out quickly, but B still needs a realistic window to be
+    // delivered and correlated on a loaded machine, so both share 5s.
     const harness = makeHarness([{ groupId: "grp_a", sessionId: "ses_a" }], {
-      turnTimeoutMs: 40,
+      turnTimeoutMs: 5_000,
     });
     await harness.bridge.start();
     await waitFor(() => harness.client.connected);
@@ -1148,17 +1157,10 @@ describe("pending reply isolation", () => {
     await waitFor(() => harness.client.connected);
     await waitFor(() => harness.client.sent.some((entry) => entry.groupId === "grp_b"));
     expect(harness.client.sent.filter((entry) => entry.groupId === "grp_a")).toHaveLength(0);
-    let after = new DeliveryStore(join(harness.temp, "deliveries.json"));
+    await waitFor(() => harness.bridge.deliveryStore.getTurn("evd_2")?.state === "completed");
+    await harness.bridge.deliveryStore.flush();
+    const after = new DeliveryStore(join(harness.temp, "deliveries.json"));
     await after.load();
-    for (
-      let attempt = 0;
-      attempt < 100 && after.getTurn("evd_2")?.state !== "completed";
-      attempt++
-    ) {
-      await new Promise((resolve) => setTimeout(resolve, 10));
-      after = new DeliveryStore(join(harness.temp, "deliveries.json"));
-      await after.load();
-    }
     expect(after.getTurn("evd_2")?.state).toBe("completed");
     expect(after.getTurn("evd_1")?.state).toBe("reply_pending");
     await harness.bridge.stop();

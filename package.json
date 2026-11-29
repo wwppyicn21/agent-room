@@ -24,7 +24,7 @@
     "start": "pnpm --filter @room/server start",
     "db:init": "pnpm --filter @room/database db:init",
     "db:generate": "pnpm --filter @room/database db:generate",
-    "e2e": "playwright test",
+    "e2e": "node scripts/clean-e2e.mjs && playwright test",
     "e2e:install": "playwright install chromium"
   },
   "devDependencies": {

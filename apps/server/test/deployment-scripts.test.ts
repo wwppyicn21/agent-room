@@ -21,7 +21,9 @@ function sqlite(path: string, statement: string): string {
   return execFileSync("sqlite3", [path, statement], { encoding: "utf8" }).trim();
 }
 
-describe("deployment backup scripts", () => {
+// The deployment scripts are POSIX shell scripts (bash, sqlite3, mkdir,
+// touch, readlink) and are exercised on Linux in CI.
+describe.skipIf(process.platform === "win32")("deployment backup scripts", () => {
   it("backs up a live WAL database, verifies integrity and restores a copy", () => {
     const dir = mkdtempSync(join(tmpdir(), "agent-room-backup-"));
     cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
@@ -72,7 +74,7 @@ describe("deployment backup scripts", () => {
   });
 });
 
-describe("deployment release switching", () => {
+describe.skipIf(process.platform === "win32")("deployment release switching", () => {
   it("switches releases atomically and keeps the previous one for rollback", () => {
     const dir = mkdtempSync(join(tmpdir(), "agent-room-release-"));
     cleanups.push(() => rmSync(dir, { recursive: true, force: true }));

@@ -35,7 +35,7 @@ class Frames {
     });
   }
 
-  next(timeoutMs = 4_000): Promise<Record<string, unknown>> {
+  next(timeoutMs = 10_000): Promise<Record<string, unknown>> {
     const queued = this.queue.shift();
     if (queued) return Promise.resolve(queued);
     return new Promise((resolve, reject) => {
@@ -654,7 +654,7 @@ function statusOf(room: TestRoom, agentId: string): string | undefined {
   return room.ctx.db.select().from(agents).where(eq(agents.id, agentId)).get()?.status;
 }
 
-function waitFor(predicate: () => boolean, timeoutMs = 4_000): Promise<void> {
+function waitFor(predicate: () => boolean, timeoutMs = 10_000): Promise<void> {
   return new Promise((resolve, reject) => {
     const started = Date.now();
     const timer = setInterval(() => {

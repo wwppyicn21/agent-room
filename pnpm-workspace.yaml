@@ -2,3 +2,13 @@ packages:
   - "apps/*"
   - "packages/*"
   - "adapters/*"
+
+nodeLinker: hoisted
+packageImportMethod: copy
+storeDir: .runtime/pnpm-store
+cacheDir: .runtime/pnpm-cache
+verifyDepsBeforeRun: false
+
+allowBuilds:
+  better-sqlite3: true
+  esbuild: true
