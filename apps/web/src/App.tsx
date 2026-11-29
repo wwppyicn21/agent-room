@@ -404,7 +404,7 @@ export function App() {
                 value={groupName}
                 onChange={(event) => setGroupName(event.target.value)}
               />
-              <Button onClick={() => void createGroup()}>创建</Button>
+              <Button type="submit">创建</Button>
             </form>
           </section>
 

@@ -49,6 +49,16 @@ test("logs in and lists the groups the user may access", async ({ page, request 
   await expect(page.locator(".group-item", { hasText: group.name })).toBeVisible();
 });
 
+test("creates exactly one group from the sidebar form", async ({ page, request }) => {
+  await login(page);
+  const name = `UI ${Date.now()}`;
+  await page.getByPlaceholder("新群组名称").fill(name);
+  await page.getByRole("button", { name: "创建", exact: true }).click();
+  await expect(page.locator(".group-item", { hasText: name })).toHaveCount(1);
+  const body = await call(request, "GET", "/api/v1/groups", OWNER);
+  expect(body.groups.filter((group: { name: string }) => group.name === name)).toHaveLength(1);
+});
+
 test("deletes a group after confirmation", async ({ page, request }) => {
   const group = await createGroup(request);
   await login(page);
