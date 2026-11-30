@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Agent Room 设置</title>
+    <style>
+      :root { color-scheme: light dark; font: 14px/1.5 system-ui, sans-serif; }
+      body { margin: 0; padding: 24px; color: var(--color-text-primary, CanvasText); background: var(--color-background-primary, Canvas); }
+      main { max-width: 760px; margin: auto; }
+      h1 { margin: 0 0 4px; font-size: 24px; }
+      h2 { margin: 0 0 14px; font-size: 17px; }
+      .muted { color: var(--color-text-secondary, GrayText); }
+      .card { margin: 18px 0; padding: 18px; border: 1px solid color-mix(in srgb, CanvasText 16%, transparent); border-radius: 12px; }
+      .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+      label { display: block; margin: 10px 0 5px; font-weight: 600; }
+      input { box-sizing: border-box; width: 100%; padding: 9px 10px; border: 1px solid color-mix(in srgb, CanvasText 25%, transparent); border-radius: 8px; color: inherit; background: transparent; }
+      input[type=checkbox] { width: auto; margin-right: 8px; }
+      button { padding: 8px 12px; border: 1px solid color-mix(in srgb, CanvasText 22%, transparent); border-radius: 8px; color: inherit; background: transparent; cursor: pointer; }
+      button.primary { border-color: #3269d6; color: white; background: #3269d6; }
+      button.danger { color: #c33; }
+      .row { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-top: 14px; }
+      .mapping { display: grid; grid-template-columns: 1.1fr 1.6fr auto; gap: 10px; align-items: center; padding: 10px 0; border-top: 1px solid color-mix(in srgb, CanvasText 12%, transparent); }
+      .mapping small { display: block; overflow-wrap: anywhere; }
+      .key { max-height: 112px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; padding: 10px; border-radius: 8px; background: color-mix(in srgb, CanvasText 7%, transparent); font: 12px/1.4 ui-monospace, monospace; }
+      #notice { min-height: 22px; margin-top: 12px; }
+      @media (max-width: 620px) { body { padding: 16px; } .grid, .mapping { grid-template-columns: 1fr; } }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Agent Room</h1>
+      <div class="muted">配置本机插件连接的 Room 服务，以及消息使用的 Codex 工作区。</div>
+
+      <section class="card">
+        <h2>连接设置</h2>
+        <label for="baseUrl">服务端地址</label>
+        <input id="baseUrl" type="url" placeholder="http://127.0.0.1:8787" />
+        <div class="grid">
+          <div>
+            <label for="workspace">默认工作区路径</label>
+            <input id="workspace" placeholder="例如 D:\\WorkSpace\\my-project" />
+          </div>
+          <div style="align-self:end;padding-bottom:9px">
+            <label><input id="autoMap" type="checkbox" />自动绑定新群组到默认工作区</label>
+          </div>
+        </div>
+        <div class="row">
+          <button id="save" class="primary">保存设置</button>
+          <button id="check">检查连接</button>
+          <span id="connection" class="muted"></span>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>Agent 身份</h2>
+        <p id="identityState" class="muted">正在读取本地身份…</p>
+        <div id="identityKey" hidden>
+          <label>公钥指纹</label><div id="fingerprint" class="key"></div>
+          <label>注册用公钥</label><div id="publicKey" class="key"></div>
+          <div class="row"><button id="copyKey">复制公钥</button></div>
+        </div>
+        <div class="row">
+          <button id="createKey" class="primary">生成本机身份</button>
+          <span class="muted">私钥仅保存在本机，不会显示或上传。生成后请由 Room 管理员登记公钥。</span>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>群组与工作区绑定</h2>
+        <div class="grid">
+          <div><label for="groupId">Room Group ID</label><input id="groupId" placeholder="grp_…" /></div>
+          <div><label for="roomWorkspaceId">Room Workspace ID（可选）</label><input id="roomWorkspaceId" placeholder="用于校验任务工作区" /></div>
+        </div>
+        <label for="groupPath">本机工作区绝对路径</label>
+        <input id="groupPath" placeholder="例如 D:\\WorkSpace\\my-project" />
+        <div class="row"><button id="bind" class="primary">添加绑定</button></div>
+        <div id="mappings" class="muted">正在读取绑定…</div>
+      </section>
+      <div id="notice" role="status" aria-live="polite"></div>
+    </main>
+    <!-- AGENT_ROOM_APP -->
+  </body>
+</html>

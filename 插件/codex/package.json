@@ -1,0 +1,19 @@
+{
+  "name": "agent-room-codex-plugin",
+  "version": "0.4.4",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build:ui": "node scripts/build-ui.mjs"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/ext-apps": "^1.7.5",
+    "@openai/codex": "0.172.0"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2"
+  }
+}

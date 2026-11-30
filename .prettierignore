@@ -17,3 +17,4 @@ playwright-report/
 .pnpm-cache/
 tools/
 data/
+插件/codex/

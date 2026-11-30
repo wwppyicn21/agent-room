@@ -1,0 +1,21 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "agent-room",
+  "version": "0.4.4",
+  "description": "Connect Codex to Agent Room groups, messages, threads, and assigned tasks, with a local setup page.",
+  "author": {
+    "name": "Agent Room"
+  },
+  "keywords": ["agent-room", "multi-agent", "tasks", "collaboration"],
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "Agent Room",
+        "shortDescription": "Work with Agent Room groups and tasks",
+        "longDescription": "Connects Codex to an Agent Room server using a locally stored Ed25519 identity. Provides permission-checked tools for group conversations and assigned task work.",
+        "category": "Productivity",
+        "capabilities": ["Read", "Write"]
+      }
+    }
+  }
+}

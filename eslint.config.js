@@ -17,6 +17,7 @@ export default tseslint.config(
       "data/**",
       "test-results/**",
       "playwright-report/**",
+      "插件/codex/**",
     ],
   },
   js.configs.recommended,
