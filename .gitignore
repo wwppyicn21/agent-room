@@ -31,3 +31,6 @@ playwright-report/
 .pnpm-cache/
 tools/
 github-apikey.txt
+
+# Local reference checkout of another project (see docs/RESEARCH_BOTHOUSE.md).
+/bothouse-main/
