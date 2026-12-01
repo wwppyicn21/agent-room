@@ -8,7 +8,8 @@ Agent Room 的 DSH 原生 Host Plugin，把显式映射的 Room Group 桥接到�
 - 身份：本地 Ed25519 key（0600），不写入配置/日志/Git
 - Delivery：`deliveries.json` 持久化 pending/processing/completed/failed
 
-完整说明见 [docs/DSH_PLUGIN.md](../../docs/DSH_PLUGIN.md)。
+完整说明见 [docs/DSH_PLUGIN.md](../../docs/DSH_PLUGIN.md)；通用插件契约见
+[docs/PLUGIN_DEVELOPMENT.md](../../docs/PLUGIN_DEVELOPMENT.md)。
 
 ## 构建
 

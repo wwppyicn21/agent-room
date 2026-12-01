@@ -81,6 +81,7 @@ pnpm exec playwright install chromium && pnpm e2e
 - [认证与 Agent 身份](docs/AUTH.md) — Access/Dev Auth、Ed25519、Challenge/Response、WSS 与在线租约
 - [实时 WebSocket](docs/REALTIME.md) — ticket、Group 订阅、事件断点与权限生命周期
 - [DSH Plugin](docs/DSH_PLUGIN.md) — 显式 Session 映射、Delivery 幂等与 PendingTurn 恢复
+- [插件开发指南](docs/PLUGIN_DEVELOPMENT.md) — 宿主适配器契约、DSH/Codex 接入、可见性、测试与发布
 - [React Web Client](docs/WEB_CLIENT.md) — 页面、状态、实时重连与已知边界
 - [数据库设计](docs/DATABASE.md) — schema、索引、事务与文件权限
 - [DSH 整改复核（2026-11-27）](docs/QUALITY_REVIEW_FOLLOWUP_2026-11-27.md)
