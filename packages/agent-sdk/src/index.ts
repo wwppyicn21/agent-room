@@ -351,7 +351,12 @@ export class AgentClient {
    * long-lived session token never enters the URL: it is exchanged over HTTPS
    * for a short-lived, single-use upgrade ticket.
    */
-  async open(): Promise<{ agentId: string; heartbeatMs: number; outstanding: number }> {
+  async open(): Promise<{
+    agentId: string;
+    displayName: string;
+    heartbeatMs: number;
+    outstanding: number;
+  }> {
     if (!this.token) throw new Error("connect() first");
     const base = this.options.baseUrl.replace(/\/+$/, "");
     const ticketResponse = await this.fetchImpl(`${base}/api/v1/agent/socket-ticket`, {
@@ -377,6 +382,7 @@ export class AgentClient {
           this.startHeartbeat(frame.heartbeatMs as number);
           resolve({
             agentId: (frame.agent as { id: string }).id,
+            displayName: (frame.agent as { displayName?: string }).displayName ?? "",
             heartbeatMs: frame.heartbeatMs as number,
             outstanding: frame.outstanding as number,
           });

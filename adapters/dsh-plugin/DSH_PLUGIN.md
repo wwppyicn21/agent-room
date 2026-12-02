@@ -113,7 +113,8 @@ Room event.deliver (message.created)
 - Thread 消息回复到同一 Thread，并 `replyToMessageId` 指向来源消息；
 - 回复使用 `clientMessageId = plugin-reply-<eventId>`，Room 侧幂等；
 - `task.cancel` 控制指令会调用 `sessionController.cancel({sessionId})`，并清除待回复 turn；
-- Prompt 上下文由服务端 `/agent/groups/:groupId/context` 提供：新映射带最近历史，已有映射只带 `lastSeenSeq` 之后的增量；超出 `contextMaxChars`（12k）时从最旧消息开始裁剪。
+- Prompt 上下文由服务端 `/agent/groups/:groupId/context` 提供：新映射带最近历史，已有映射只带 `lastSeenSeq` 之后的增量；超出 `contextMaxChars`（12k）时从最旧消息开始裁剪；Prompt 会过滤本 Agent 自己发出的消息，
+因为绑定的 DSH Session 已经包含这些回复，重复注入会让模型复读自己的上一轮输出。
 
 ## 4. Delivery 幂等、PendingTurn 与恢复
 

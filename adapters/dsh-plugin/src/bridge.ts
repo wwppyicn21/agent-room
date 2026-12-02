@@ -55,7 +55,7 @@ interface SessionMapping {
 
 export interface RoomClientLike {
   connect(): Promise<unknown>;
-  open(): Promise<{ agentId: string }>;
+  open(): Promise<{ agentId: string; displayName?: string }>;
   close(): void;
   sendMessage(groupId: string, content: string, options?: SendMessageOptions): void;
   sendMessageWithAck?(
@@ -145,6 +145,7 @@ export class RoomBridge {
   private client: RoomClientLike | null = null;
   private keys: AgentKeyPair | null = null;
   private agentId: string | null = null;
+  private agentDisplayName: string | null = null;
   private connected = false;
   private started = false;
   private stopped = false;
@@ -362,6 +363,7 @@ export class RoomBridge {
       return;
     }
     this.agentId = hello.agentId;
+    this.agentDisplayName = hello.displayName || null;
     this.connected = true;
     this.lastError = null;
     this.reconnectAttempts = 0;
@@ -561,6 +563,15 @@ export class RoomBridge {
         taskId: event.taskId ?? undefined,
       });
       if (!context.messages.length) return { text: fallback, nextSeq: eventSeq };
+      // The bound DSH session already contains this agent's own prior replies.
+      // Replaying them into the next prompt makes the model quote itself and
+      // produces the "reply copied again" loop; only other participants belong
+      // in the room context.
+      const visible = context.messages.filter((message) => message.sender.id !== this.agentId);
+      if (!visible.length) {
+        const lastSeq = context.messages.at(-1)?.seq ?? null;
+        return { text: fallback, nextSeq: Math.max(eventSeq ?? 0, lastSeq ?? 0) || null };
+      }
       const state = mapping.handoff ? "recovered" : isNew ? "new" : "existing";
       const omitted =
         typeof context.total === "number"
@@ -568,9 +579,9 @@ export class RoomBridge {
           : 0;
       const text = renderContextPrompt({
         state,
-        agentName: mapping.label,
+        agentName: this.agentDisplayName ?? mapping.label,
         groupTitle: context.group.title,
-        messages: context.messages,
+        messages: visible,
         handoff: mapping.handoff,
         eventId: event.eventId,
         deliveryId,

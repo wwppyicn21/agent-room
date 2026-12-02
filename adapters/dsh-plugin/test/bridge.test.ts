@@ -320,10 +320,11 @@ describe("DSH plugin bridge", () => {
       task: null,
       messages: [
         { seq: 1, id: "msg_1", sender: { id: "usr_1", type: "user", displayName: "Alice" }, content: "hello", createdAt: "2026-01-01T00:00:00.000Z" },
-        { seq: 2, id: "msg_2", sender: { id: "usr_1", type: "user", displayName: "Alice" }, content: "hello room", createdAt: "2026-01-01T00:00:01.000Z" },
+        { seq: 2, id: "msg_2", sender: { id: "agt_self", type: "agent", displayName: "dsh-live" }, content: "my own earlier reply", createdAt: "2026-01-01T00:00:01.000Z" },
+        { seq: 3, id: "msg_3", sender: { id: "usr_1", type: "user", displayName: "Alice" }, content: "hello room", createdAt: "2026-01-01T00:00:02.000Z" },
       ],
       nextCursor: 1,
-      eventCursor: 2,
+      eventCursor: 3,
       truncated: false,
       contextMaxChars: 12_000,
     };
@@ -332,8 +333,9 @@ describe("DSH plugin bridge", () => {
     await harness.deliver(messageEvent());
     expect(harness.prompts[0]?.content[0]?.text).toContain("new conversation");
     expect(harness.prompts[0]?.content[0]?.text).toContain("Alice (user): hello");
+    expect(harness.prompts[0]?.content[0]?.text).not.toContain("my own earlier reply");
     expect(harness.client.contextCalls[0]?.options).toMatchObject({ limit: 30 });
-    expect(harness.bridge.deliveryStore.getMappings()[0]?.lastSeenSeq).toBe(2);
+    expect(harness.bridge.deliveryStore.getMappings()[0]?.lastSeenSeq).toBe(3);
 
     harness.client.context = {
       ...harness.client.context,
@@ -343,7 +345,7 @@ describe("DSH plugin bridge", () => {
     };
     await harness.deliver(messageEvent({ eventId: "evd_2", context: { messageSeq: 3 } } as Partial<AgentEvent>));
     expect(harness.prompts[1]?.content[0]?.text).toContain("New messages have arrived");
-    expect(harness.client.contextCalls[1]?.options).toMatchObject({ after: 2, limit: 50 });
+    expect(harness.client.contextCalls[1]?.options).toMatchObject({ after: 3, limit: 50 });
     expect(harness.bridge.deliveryStore.getMappings()[0]?.lastSeenSeq).toBe(3);
     await harness.bridge.stop();
   });
