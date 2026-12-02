@@ -1247,5 +1247,15 @@ M6 卸载/更新验收、M7、M9。
   连发串行）；服务端 `http-room` 13 passed（`before` / `after+before`）；typecheck / build 通过。
   全量 `pnpm test` 为 334 passed / 1 failed：`group-delete.test.ts` 在本机报 `SQLITE_CANTOPEN`，
   stash 后同样失败，属既有环境问题，与本次改动无关。
-- 未实机重启 `dsh-web`：当前会话本身由该插件桥接，重启会中断会话；需在可中断窗口重新
-  build 并安装插件后做一次真实 Room 冒烟（正常连发 / 重启 / Session 重建各一轮）。
+- 实机验收（2026-12-02，owner 确认窗口后部署 `0c3a025`，重启 `dsh-web`，Room server 改为
+  独立 `agent-room-server.service`）：
+  - 常规轮次 `/context` 0 次：新测试群 `grp_26c5da2a…` 连发 3 条，仅建背景时 1 次请求。
+  - 连发逐条关联：三条回复 `1/2/3` 的 `reply_to_message_id` 精确对应原消息。
+  - Prompt 体积：旧轮 496–1865 字符 → 新轮 26–36 字符；新会话 turn1 未缓存输入 1044 /
+    缓存命中 13056，turn2 235/13952，turn3 194/14080。
+  - Session 重建：把测试群 mapping 指向不存在的 Session 后重连，新消息触发
+    `recoverMapping`，新建 Session（`contextEpoch 1`）、注入带 handoff 的背景，离线期间
+    未投递的消息（因服务端参与决策会跳过离线 Agent 而不建 delivery）全部进入背景历史，
+    回复仍绑定触发消息。
+- 已知限制：Agent 离线期间的消息不会单独排队投递（参与决策跳过离线 Agent），只能在下一条
+  触发消息的背景里补齐，不会逐条回复；如需逐条补答需改服务端参与/投递策略。
