@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, gt, inArray, isNull, max, min } from "drizzle-orm";
+import { and, asc, count, desc, eq, gt, inArray, isNull, lt, max, min } from "drizzle-orm";
 import { agents, events, groups, messages, tasks, threads, users } from "@room/database";
 import type { AgentDeliveryContext } from "@room/protocol";
 import type { RoomContext, RoomDb } from "./context.js";
@@ -34,7 +34,10 @@ export interface AgentGroupContext {
 interface ContextInput {
   agentId: string;
   groupId: string;
+  /** Exclusive lower bound: only messages with a greater seq are returned. */
   after?: number;
+  /** Exclusive upper bound: only messages with a smaller seq are returned. */
+  before?: number;
   limit?: number;
   threadId?: string | null;
   taskId?: string | null;
@@ -85,7 +88,13 @@ function senderOf(
   };
 }
 
-/** Read a bounded group or thread history page for an agent-owned context prompt. */
+/**
+ * Read a bounded group or thread history page for an agent-owned context prompt.
+ *
+ * `before` is the exclusive upper bound used when backfilling around one
+ * trigger message: the page must never contain messages newer than that
+ * message, otherwise a fast burst of new messages can change the reply target.
+ */
 export function getAgentGroupContext(ctx: RoomContext, input: ContextInput): AgentGroupContext {
   const limit = Math.min(Math.max(input.limit ?? 30, 1), 50);
   requireGroupMember(ctx.db, input.groupId, { type: "agent", id: input.agentId });
@@ -137,6 +146,7 @@ export function getAgentGroupContext(ctx: RoomContext, input: ContextInput): Age
   ];
   const newestFirst = input.after === undefined;
   if (input.after !== undefined) conditions.push(gt(messages.seq, input.after));
+  if (input.before !== undefined) conditions.push(lt(messages.seq, input.before));
   const rows = ctx.db
     .select({
       id: messages.id,

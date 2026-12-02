@@ -99,8 +99,9 @@ GET /agent-room/api/state
 Room event.deliver (message.created)
   -> delivery 状态持久化 (pending/processing/completed/failed)
   -> group -> session 映射
-  -> GET /api/v1/agent/groups/<groupId>/context（新映射取最近历史，已有映射只取增量）
-  -> 构建带场景/发送者/最近消息的 Prompt
+  -> 首次绑定/重建：GET /context?before=<触发 seq>，一次性背景经 agent.inject() 写入 Session
+  -> 漏消息：GET /context?after=<lastSeenSeq>&before=<触发 seq> 只补缺失片段
+  -> 常规连续对话：0 次 /context，Prompt 只有发送者 + 当前消息
   -> sessionController.prompt({requestId: room-<eventId>, mode: queue})
   -> DSH turn
   -> assistant/message 的 text blocks
@@ -113,8 +114,18 @@ Room event.deliver (message.created)
 - Thread 消息回复到同一 Thread，并 `replyToMessageId` 指向来源消息；
 - 回复使用 `clientMessageId = plugin-reply-<eventId>`，Room 侧幂等；
 - `task.cancel` 控制指令会调用 `sessionController.cancel({sessionId})`，并清除待回复 turn；
-- Prompt 上下文由服务端 `/agent/groups/:groupId/context` 提供：新映射带最近历史，已有映射只带 `lastSeenSeq` 之后的增量；超出 `contextMaxChars`（12k）时从最旧消息开始裁剪；Prompt 会过滤本 Agent 自己发出的消息，
-因为绑定的 DSH Session 已经包含这些回复，重复注入会让模型复读自己的上一轮输出。
+- Prompt 分三层：**一次性背景**（群组/Agent 身份、Room 规则、最近历史，经 `Agent.inject()` 写入 Session，
+不额外唤醒驱动器）、**缺失片段**（重连或快速连发时按 `after`/`before` 补取）、**当前消息**（一行
+`发送者 (类型): 正文`，必要时带 thread/task 标记）。群组介绍与规则不再每轮重复。
+- 常规连续对话不请求 `/context`：Session 历史已经包含背景与之前的 Prompt，每轮 Prompt 只含当前
+  触发消息；该消息直接取自 `event.deliver`（`messageId`/`content`/`context.sender`），回复通过
+  `replyToMessageId` 绑定原消息。
+- 所有回填都以触发消息为上界（`before=<seq>`，exclusive）：即使群里快速连发，模型看到的回填也
+  不会包含比触发消息更新的内容，避免“回复查询结果最后一条”而答错目标。
+- 背景版本号（`ROOM_BACKGROUND_VERSION`）随映射持久化：进程重启后复用 Session 已有背景，不重复
+  inject；新 Session / Session 重建时 `contextEpoch+1` 且背景版本清零，下一条投递重新注入。
+- 超出 `contextMaxChars`（12k）时从最旧历史开始裁剪；历史会过滤本 Agent 自己发出的消息，因为绑定的
+  DSH Session 已经包含这些回复，重复注入会让模型复读自己的上一轮输出。
 
 ## 4. Delivery 幂等、PendingTurn 与恢复
 
@@ -136,12 +147,13 @@ Room event.deliver (message.created)
   `user/message.data.source.rpcId === requestId` 判断 Prompt 是否已进入 Session；已结束
   则直接提取 assistant 文本写回（同 clientMessageId），未结束则恢复 waiter，尚未进入
   且 state=prompting 时用同一 requestId 重试；
-- 映射游标：`mappings` 记录 `lastSeenSeq` / `contextEpoch` / `handoff`；新映射首次 Prompt
-  使用最近历史，成功后推进 `lastSeenSeq`；已有映射只补增量，避免重复注入；
+- 映射游标：`mappings` 记录 `lastSeenSeq` / `backgroundVersion` / `contextEpoch` / `handoff`；
+  背景与 `lastSeenSeq` 只在 Prompt 被 DSH 接受后持久化；重启后 `backgroundVersion` 一致则不重发背景；
 - 失败上报：插件遇到不可恢复错误时调用 SDK `failDelivery(deliveryId, {code, message, retryable})`；
   可重试错误由服务端放回 pending，终态错误标记 failed，不再靠 `event.ack` 静默吞掉；
 - Session 失效：映射的 Session 不存在时，如果启用了 `autoMapNewGroups` 且配置了默认工作区，
-  插件会创建新 Session、`contextEpoch+1`、写入 handoff，并用最近历史重建上下文；
+  插件会创建新 Session、`contextEpoch+1`、清空 `backgroundVersion`、写入 handoff，并在下一条投递
+  时重新注入带 handoff 的背景；
 - 保留期：`deliveryRetentionDays`（默认 30）只清理已终态记录；`pending` / `processing` /
   `awaiting_response` 永不清理；加载时执行清理；prune 只要删除了任意 delivery 或 turn 就
   必须原子提交（即使同一 eventId 的 turn 因未终态而保留），删除与保留在同一次写入中生效。

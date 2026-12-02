@@ -1223,3 +1223,29 @@ M6 卸载/更新验收、M7、M9。
   另注册侧边栏 **Agent Room** 入口（`sidebar.panellist` + `main` slots），提供独立的状态/映射页面。
 - 接口只读、`cache-control: no-store`；不含私钥、Session 内容或消息正文。对外暴露 DSH 时仍需反向代理/Access 认证。
 - 测试：`http-api.test.ts` 2 例；插件 6 files / 63 tests；无数据库迁移。
+
+## P2 低开销上下文投递（2026-12-02）
+
+按 test1 的问题报告修改（服务端结构化投递 + 插件按会话状态决定补多少上下文）：
+
+- 服务端：`GET /api/v1/agent/groups/:groupId/context` 新增 `before`（exclusive 上界），
+  `getAgentGroupContext()` 在 SQL 条件中加 `seq < before`；SDK `getGroupContext()` 同步。
+  回填以触发消息为上界，快速连发时不会把更新消息带入历史。
+- 插件 Prompt 改为三层：
+  1. **一次性背景**：群组/Agent 身份、Room 规则、`before=<触发 seq>` 的最近历史；首次绑定或
+     Session 重建时经公开 `Agent.inject()` 写入 Session（不唤醒驱动器），随后紧跟触发消息。
+  2. **缺失片段**：`after=lastSeenSeq&before=<触发 seq>`，只补重连/快速连发漏掉的消息。
+  3. **当前消息**：一行 `发送者 (类型): 正文`，thread/task 变化时加一行标记；不含 eventId /
+     deliveryId，回复仍由 `replyToMessageId` 绑定。
+- 常规连续对话对 `/context` 发起 **0 次请求**；触发消息直接取 `event.deliver` 的
+  `messageId`/`content`/`context.sender`，不再依赖“查询结果最后一条”。
+- 映射新增 `backgroundVersion`（`ROOM_BACKGROUND_VERSION=1`），只在 Prompt 被 DSH 接受后与
+  `lastSeenSeq` 一起持久化；进程重启复用 Session 已有背景，不重复 inject；Session 重建
+  （`contextEpoch+1`）时清零并带 handoff 重新注入。
+- 同一群连发按到达顺序串行处理（`deliveryChains`），背景只注入一次，游标不倒退。
+- 测试：插件 72 passed（背景注入、重启复用、gap 上界过滤、短 Prompt、`/context` 调用次数、
+  连发串行）；服务端 `http-room` 13 passed（`before` / `after+before`）；typecheck / build 通过。
+  全量 `pnpm test` 为 334 passed / 1 failed：`group-delete.test.ts` 在本机报 `SQLITE_CANTOPEN`，
+  stash 后同样失败，属既有环境问题，与本次改动无关。
+- 未实机重启 `dsh-web`：当前会话本身由该插件桥接，重启会中断会话；需在可中断窗口重新
+  build 并安装插件后做一次真实 Room 冒烟（正常连发 / 重启 / Session 重建各一轮）。

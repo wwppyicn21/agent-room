@@ -55,6 +55,8 @@ export interface MappingRecord {
   createdAt: string;
   /** Highest Room message seq already included in a prompt for this mapping. */
   lastSeenSeq?: number | null;
+  /** Version of the one-time background this Session has actually received. */
+  backgroundVersion?: number | null;
   /** Incremented whenever the bound Session is replaced. */
   contextEpoch?: number;
   /** Optional handoff note after the previous Session became unavailable. */

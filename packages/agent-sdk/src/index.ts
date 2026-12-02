@@ -306,10 +306,17 @@ export class AgentClient {
   /** Bounded group/thread history used to build an agent prompt. */
   async getGroupContext(
     groupId: string,
-    options: { after?: number; limit?: number; threadId?: string; taskId?: string } = {},
+    options: {
+      after?: number;
+      before?: number;
+      limit?: number;
+      threadId?: string;
+      taskId?: string;
+    } = {},
   ): Promise<AgentGroupContext> {
     const params = new URLSearchParams();
     if (options.after !== undefined) params.set("after", String(options.after));
+    if (options.before !== undefined) params.set("before", String(options.before));
     if (options.limit !== undefined) params.set("limit", String(options.limit));
     if (options.threadId) params.set("threadId", options.threadId);
     if (options.taskId) params.set("taskId", options.taskId);

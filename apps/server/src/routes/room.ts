@@ -686,8 +686,9 @@ export function registerRoomRoutes(app: FastifyInstance, deps: RoomRouteDependen
   app.get("/api/v1/agent/groups/:groupId/context", async (request) => {
     const agentId = agentOf(ctx, request);
     const { groupId } = params<{ groupId: string }>(request);
-    const { after, limit, threadId, taskId } = query<{
+    const { after, before, limit, threadId, taskId } = query<{
       after?: string;
+      before?: string;
       limit?: string;
       threadId?: string;
       taskId?: string;
@@ -696,6 +697,7 @@ export function registerRoomRoutes(app: FastifyInstance, deps: RoomRouteDependen
       agentId,
       groupId,
       after: intParam(after, "after"),
+      before: intParam(before, "before"),
       limit: limitOf(limit, 30),
       threadId: threadId ?? null,
       taskId: taskId ?? null,

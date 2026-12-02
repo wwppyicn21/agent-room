@@ -788,6 +788,27 @@ describe("M5 review fix 3 REST revocation", () => {
     expect(after.json().truncated).toBe(false);
     expect(after.json().total).toBe(2);
     expect(after.json().oldestSeq).toBe(2);
+
+    // `before` is the exclusive upper bound used to backfill around one
+    // trigger message: a fast burst of newer messages cannot leak into it.
+    const before = await app.inject({
+      method: "GET",
+      url: `/api/v1/agent/groups/${groupId}/context?before=3`,
+      headers: { authorization: `Bearer ${token}` },
+    });
+    expect(before.statusCode).toBe(200);
+    expect(before.json().messages.map((message: { seq: number }) => message.seq)).toEqual([1, 2]);
+    expect(before.json().total).toBe(2);
+    expect(before.json().oldestSeq).toBe(1);
+
+    const between = await app.inject({
+      method: "GET",
+      url: `/api/v1/agent/groups/${groupId}/context?after=1&before=3`,
+      headers: { authorization: `Bearer ${token}` },
+    });
+    expect(between.statusCode).toBe(200);
+    expect(between.json().messages.map((message: { seq: number }) => message.seq)).toEqual([2]);
+    expect(between.json().total).toBe(1);
   });
 
   it("serves thread context only to members of the thread group", async () => {

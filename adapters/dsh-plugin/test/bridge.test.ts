@@ -91,10 +91,18 @@ class FakeClient implements RoomClientLike {
   }
 }
 
+interface InjectedMessage {
+  id: string;
+  role: string;
+  content: { type: string; text: string }[];
+  source: { kind: string };
+}
+
 interface Harness {
   bridge: RoomBridge;
   client: FakeClient;
   prompts: { requestId: string; sessionId: string; content: { type: string; text: string }[] }[];
+  injections: InjectedMessage[];
   cancels: { sessionId: string }[];
   deliver: (event: AgentEvent) => Promise<void>;
   cancel: (command: {
@@ -134,6 +142,7 @@ function makeHarness(
 ): Harness {
   const temp = options.temp ?? mkdtempSync(join(tmpdir(), "room-dsh-plugin-"));
   const prompts: Harness["prompts"] = [];
+  const injections: Harness["injections"] = [];
   const cancels: Harness["cancels"] = [];
   const listeners: ((session: { id: string }, event: DshSessionEvent) => void)[] = [];
   const controller = {
@@ -148,7 +157,14 @@ function makeHarness(
     resolveAgent: vi.fn(async () =>
       options.resolveAgentError
         ? { error: { code: "session/not-found", message: "no agent" } }
-        : { agent: { id: "agent" } },
+        : {
+            agent: {
+              id: "agent",
+              inject: (message: InjectedMessage) => {
+                injections.push(message);
+              },
+            },
+          },
     ),
   };
   const readSession = options.readSession ?? (async () => ({ id: "ok" }));
@@ -205,6 +221,7 @@ function makeHarness(
     bridge,
     client,
     prompts,
+    injections,
     cancels,
     controller,
     publishedPublicKeys,
@@ -244,6 +261,16 @@ function messageEvent(overrides: Partial<AgentEvent> = {}): AgentEvent {
       replyToMessageId: null,
     },
     ...overrides,
+  };
+}
+
+function senderContext(overrides: { messageSeq?: number | null } = {}) {
+  return {
+    group: { id: "grp_a", title: "Alpha room" },
+    sender: { id: "usr_1", type: "user" as const, displayName: "Alice" },
+    thread: null,
+    task: null,
+    messageSeq: overrides.messageSeq ?? null,
   };
 }
 
@@ -312,7 +339,7 @@ describe("DSH plugin bridge", () => {
     await harness.bridge.stop();
   });
 
-  it("injects context history for a new mapping and advances the cursor", async () => {
+  it("injects a one-time background and keeps later turns to the current message", async () => {
     const harness = makeHarness([{ groupId: "grp_a", sessionId: "ses_a", label: "Alpha" }]);
     harness.client.context = {
       group: { id: "grp_a", title: "Alpha room" },
@@ -325,28 +352,241 @@ describe("DSH plugin bridge", () => {
       ],
       nextCursor: 1,
       eventCursor: 3,
+      total: 3,
       truncated: false,
       contextMaxChars: 12_000,
     };
     await harness.bridge.start();
     await waitFor(() => harness.client.connected);
-    await harness.deliver(messageEvent());
-    expect(harness.prompts[0]?.content[0]?.text).toContain("new conversation");
-    expect(harness.prompts[0]?.content[0]?.text).toContain("Alice (user): hello");
-    expect(harness.prompts[0]?.content[0]?.text).not.toContain("my own earlier reply");
-    expect(harness.client.contextCalls[0]?.options).toMatchObject({ limit: 30 });
-    expect(harness.bridge.deliveryStore.getMappings()[0]?.lastSeenSeq).toBe(3);
+    await harness.deliver(
+      messageEvent({
+        payload: {
+          messageId: "msg_3",
+          senderType: "user",
+          senderId: "usr_1",
+          content: "hello room",
+          seq: 3,
+        },
+        context: senderContext({ messageSeq: 3 }),
+      }),
+    );
+    // First delivery: one bounded /context read builds the injected background,
+    // and the prompt itself only carries the current message.
+    expect(harness.injections).toHaveLength(1);
+    const background = harness.injections[0]?.content[0]?.text ?? "";
+    expect(background).toContain('You are "this agent"');
+    expect(background).toContain('"Alpha room"');
+    expect(background).toContain("Alice (user): hello");
+    expect(background).not.toContain("my own earlier reply");
+    expect(background).not.toContain("hello room");
+    expect(harness.prompts[0]?.content[0]?.text).toBe("Alice (user): hello room");
+    expect(harness.client.contextCalls[0]?.options).toMatchObject({ before: 3, limit: 30 });
+    expect(harness.bridge.deliveryStore.getMappings()[0]).toMatchObject({
+      lastSeenSeq: 3,
+      backgroundVersion: 1,
+    });
 
+    // Normal continuous chat: no /context call at all, one line per turn.
+    await harness.deliver(
+      messageEvent({
+        eventId: "evd_2",
+        payload: {
+          messageId: "msg_4",
+          senderType: "user",
+          senderId: "usr_1",
+          content: "这条测试通过了吗？",
+          seq: 4,
+        },
+        context: senderContext({ messageSeq: 4 }),
+      }),
+    );
+    expect(harness.client.contextCalls).toHaveLength(1);
+    expect(harness.injections).toHaveLength(1);
+    expect(harness.prompts[1]?.content[0]?.text).toBe("Alice (user): 这条测试通过了吗？");
+    expect(harness.bridge.deliveryStore.getMappings()[0]?.lastSeenSeq).toBe(4);
+    await harness.bridge.stop();
+  });
+
+  it("serializes a burst so the background is injected once and every turn keeps its trigger", async () => {
+    const harness = makeHarness([{ groupId: "grp_a", sessionId: "ses_a", label: "Alpha" }]);
+    harness.client.context = {
+      group: { id: "grp_a", title: "Alpha room" },
+      thread: null,
+      task: null,
+      messages: [],
+      nextCursor: null,
+      eventCursor: 10,
+      truncated: false,
+      contextMaxChars: 12_000,
+    };
+    await harness.bridge.start();
+    await waitFor(() => harness.client.connected);
+    const burst = [
+      harness.deliver(
+        messageEvent({
+          eventId: "evd_10",
+          payload: {
+            messageId: "msg_10",
+            senderType: "user",
+            senderId: "usr_1",
+            content: "first burst",
+            seq: 10,
+          },
+          context: senderContext({ messageSeq: 10 }),
+        }),
+      ),
+      harness.deliver(
+        messageEvent({
+          eventId: "evd_11",
+          payload: {
+            messageId: "msg_11",
+            senderType: "user",
+            senderId: "usr_1",
+            content: "second burst",
+            seq: 11,
+          },
+          context: senderContext({ messageSeq: 11 }),
+        }),
+      ),
+    ];
+    await Promise.all(burst);
+    // The first delivery builds and injects the background; the second already
+    // sees the advanced cursor, so it neither re-injects nor backfills.
+    expect(harness.injections).toHaveLength(1);
+    expect(harness.injections[0]?.content[0]?.text).not.toContain("first burst");
+    expect(harness.client.contextCalls).toHaveLength(1);
+    expect(harness.prompts.map((prompt) => prompt.content[0]?.text)).toEqual([
+      "Alice (user): first burst",
+      "Alice (user): second burst",
+    ]);
+    expect(
+      harness.bridge.deliveryStore.getTurn("evd_10")?.messageId,
+    ).toBe("msg_10");
+    expect(
+      harness.bridge.deliveryStore.getTurn("evd_11")?.messageId,
+    ).toBe("msg_11");
+    expect(harness.bridge.deliveryStore.getMappings()[0]?.lastSeenSeq).toBe(11);
+    await harness.bridge.stop();
+  });
+
+  it("reuses the injected background after a restart without reading context again", async () => {
+    const groups = [{ groupId: "grp_a", sessionId: "ses_a", label: "Alpha" }];
+    const harness = makeHarness(groups);
+    harness.client.context = {
+      group: { id: "grp_a", title: "Alpha room" },
+      thread: null,
+      task: null,
+      messages: [],
+      nextCursor: null,
+      eventCursor: 1,
+      truncated: false,
+      contextMaxChars: 12_000,
+    };
+    await harness.bridge.start();
+    await waitFor(() => harness.client.connected);
+    await harness.deliver(
+      messageEvent({
+        payload: {
+          messageId: "msg_1",
+          senderType: "user",
+          senderId: "usr_1",
+          content: "before restart",
+          seq: 1,
+        },
+        context: senderContext({ messageSeq: 1 }),
+      }),
+    );
+    expect(harness.injections).toHaveLength(1);
+    await harness.bridge.stop();
+
+    const second = makeHarness(groups, { temp: harness.temp });
+    await second.bridge.start();
+    await waitFor(() => second.client.connected);
+    await second.deliver(
+      messageEvent({
+        eventId: "evd_2",
+        payload: {
+          messageId: "msg_2",
+          senderType: "user",
+          senderId: "usr_1",
+          content: "after restart",
+          seq: 2,
+        },
+        context: senderContext({ messageSeq: 2 }),
+      }),
+    );
+    // The Session still carries background v1 in its history: no re-injection
+    // and no /context request on the normal path, even after a process restart.
+    expect(second.injections).toHaveLength(0);
+    expect(second.client.contextCalls).toHaveLength(0);
+    expect(second.prompts[0]?.content[0]?.text).toBe("Alice (user): after restart");
+    expect(second.bridge.deliveryStore.getMappings()[0]).toMatchObject({
+      lastSeenSeq: 2,
+      backgroundVersion: 1,
+    });
+    await second.bridge.stop();
+  });
+
+  it("backfills missed messages only up to the triggering message", async () => {
+    const harness = makeHarness([{ groupId: "grp_a", sessionId: "ses_a", label: "Alpha" }]);
+    harness.client.context = {
+      group: { id: "grp_a", title: "Alpha room" },
+      thread: null,
+      task: null,
+      messages: [
+        { seq: 1, id: "msg_1", sender: { id: "usr_1", type: "user", displayName: "Alice" }, content: "first", createdAt: "2026-01-01T00:00:00.000Z" },
+      ],
+      nextCursor: 1,
+      eventCursor: 1,
+      truncated: false,
+      contextMaxChars: 12_000,
+    };
+    await harness.bridge.start();
+    await waitFor(() => harness.client.connected);
+    // The background is only built once; the restart-style replay below keeps
+    // the Session initialized and exercises the gap path instead.
+    await harness.deliver(
+      messageEvent({
+        payload: {
+          messageId: "msg_1",
+          senderType: "user",
+          senderId: "usr_1",
+          content: "first",
+          seq: 1,
+        },
+        context: senderContext({ messageSeq: 1 }),
+      }),
+    );
     harness.client.context = {
       ...harness.client.context,
+      // The server's page is already bounded by `before`; this mock returns a
+      // newer message as well so the plugin-side filter is covered too.
       messages: [
-        { seq: 3, id: "msg_3", sender: { id: "usr_1", type: "user", displayName: "Alice" }, content: "next", createdAt: "2026-01-01T00:00:02.000Z" },
+        { seq: 2, id: "msg_2", sender: { id: "usr_1", type: "user", displayName: "Alice" }, content: "missed two", createdAt: "2026-01-01T00:00:02.000Z" },
+        { seq: 3, id: "msg_3", sender: { id: "usr_1", type: "user", displayName: "Alice" }, content: "missed three", createdAt: "2026-01-01T00:00:03.000Z" },
+        { seq: 5, id: "msg_5", sender: { id: "usr_1", type: "user", displayName: "Alice" }, content: "future message", createdAt: "2026-01-01T00:00:05.000Z" },
       ],
     };
-    await harness.deliver(messageEvent({ eventId: "evd_2", context: { messageSeq: 3 } } as Partial<AgentEvent>));
-    expect(harness.prompts[1]?.content[0]?.text).toContain("New messages have arrived");
-    expect(harness.client.contextCalls[1]?.options).toMatchObject({ after: 3, limit: 50 });
-    expect(harness.bridge.deliveryStore.getMappings()[0]?.lastSeenSeq).toBe(3);
+    await harness.deliver(
+      messageEvent({
+        eventId: "evd_2",
+        payload: {
+          messageId: "msg_4",
+          senderType: "user",
+          senderId: "usr_1",
+          content: "current",
+          seq: 4,
+        },
+        context: senderContext({ messageSeq: 4 }),
+      }),
+    );
+    expect(harness.client.contextCalls[1]?.options).toMatchObject({ after: 1, before: 4, limit: 50 });
+    const text = harness.prompts[1]?.content[0]?.text ?? "";
+    expect(text).toContain("missed since your last turn");
+    expect(text).toContain("Alice (user): missed two");
+    expect(text).toContain("Alice (user): missed three");
+    expect(text).not.toContain("future message");
+    expect(text.endsWith("Alice (user): current")).toBe(true);
     await harness.bridge.stop();
   });
 
@@ -384,11 +624,24 @@ describe("DSH plugin bridge", () => {
     };
     await harness.bridge.start();
     await waitFor(() => harness.client.connected);
-    await harness.deliver(messageEvent());
+    await harness.deliver(
+      messageEvent({
+        payload: {
+          messageId: "msg_1",
+          senderType: "user",
+          senderId: "usr_1",
+          content: "hello room",
+          seq: 1,
+        },
+        context: senderContext({ messageSeq: 1 }),
+      }),
+    );
     expect(harness.controller.create).toHaveBeenCalled();
     expect(harness.prompts[0]?.sessionId).toBe("ses_new");
-    expect(harness.prompts[0]?.content[0]?.text).toContain("previous working session");
-    expect(harness.prompts[0]?.content[0]?.text).toContain("session is gone");
+    const background = harness.injections[0]?.content[0]?.text ?? "";
+    expect(background).toContain("previous working session");
+    expect(background).toContain("session is gone");
+    expect(harness.prompts[0]?.content[0]?.text).toBe("Alice (user): hello room");
     const mapping = harness.bridge.deliveryStore.getMappings()[0];
     expect(mapping?.sessionId).toBe("ses_new");
     expect(mapping?.handoff).toBeNull();
