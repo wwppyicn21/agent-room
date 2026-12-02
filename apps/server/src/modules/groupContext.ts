@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gt, inArray, isNull, max } from "drizzle-orm";
+import { and, asc, count, desc, eq, gt, inArray, isNull, max, min } from "drizzle-orm";
 import { agents, events, groups, messages, tasks, threads, users } from "@room/database";
 import type { AgentDeliveryContext } from "@room/protocol";
 import type { RoomContext, RoomDb } from "./context.js";
@@ -25,6 +25,8 @@ export interface AgentGroupContext {
   messages: AgentContextMessage[];
   nextCursor: number | null;
   eventCursor: number;
+  total: number;
+  oldestSeq: number | null;
   truncated: boolean;
   contextMaxChars: number;
 }
@@ -158,6 +160,11 @@ export function getAgentGroupContext(ctx: RoomContext, input: ContextInput): Age
     .from(events)
     .where(eq(events.groupId, input.groupId))
     .get();
+  const stats = ctx.db
+    .select({ total: count(), oldest: min(messages.seq) })
+    .from(messages)
+    .where(and(...conditions))
+    .get();
 
   return {
     group: { id: group.id, title: group.name },
@@ -172,6 +179,8 @@ export function getAgentGroupContext(ctx: RoomContext, input: ContextInput): Age
     })),
     nextCursor: newestFirst ? (page[0]?.seq ?? null) : (page.at(-1)?.seq ?? null),
     eventCursor: cursor?.value ?? 0,
+    total: Number(stats?.total ?? page.length),
+    oldestSeq: stats?.oldest ?? page[0]?.seq ?? null,
     truncated,
     contextMaxChars: 12_000,
   };

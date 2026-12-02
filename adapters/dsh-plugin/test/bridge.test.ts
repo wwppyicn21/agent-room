@@ -281,6 +281,37 @@ describe("DSH plugin bridge", () => {
     await harness.bridge.stop();
   });
 
+  it("ignores its own reply echoed back under another agent identity", async () => {
+    const harness = makeHarness([{ groupId: "grp_a", sessionId: "ses_a", label: "Alpha" }]);
+    await harness.bridge.start();
+    await waitFor(() => harness.client.connected);
+    await harness.deliver(messageEvent());
+    startTurn(harness, "ses_a", "evd_1");
+    harness.emit("ses_a", {
+      type: "assistant/message",
+      data: { turn: 1, message: { content: [{ type: "text", text: "the answer" }] } },
+    });
+    harness.emit("ses_a", { type: "turn/end", data: { turn: 1, reason: { kind: "completed" } } });
+    await waitFor(() => harness.client.sent.length === 1);
+    const clientMessageId = harness.client.sent[0]?.options?.clientMessageId;
+    expect(clientMessageId).toBe("plugin-reply-evd_1");
+
+    await harness.deliver(
+      messageEvent({
+        eventId: "evd_echo",
+        payload: {
+          messageId: "msg_echo",
+          senderType: "agent",
+          senderId: "agt_other",
+          clientMessageId,
+          content: "the answer",
+        },
+      }),
+    );
+    expect(harness.prompts).toHaveLength(1);
+    await harness.bridge.stop();
+  });
+
   it("injects context history for a new mapping and advances the cursor", async () => {
     const harness = makeHarness([{ groupId: "grp_a", sessionId: "ses_a", label: "Alpha" }]);
     harness.client.context = {

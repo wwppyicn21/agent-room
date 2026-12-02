@@ -285,6 +285,7 @@ function postMessageInTransaction(ctx: RoomContext, input: PostMessageInput): Me
         senderType: input.actor.type,
         senderId: input.actor.id,
         content,
+        clientMessageId,
         rootMessageId: rootId,
         replyToMessageId: parent?.id ?? null,
         threadId: thread?.id ?? null,

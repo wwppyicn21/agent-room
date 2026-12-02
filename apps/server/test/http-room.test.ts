@@ -773,6 +773,8 @@ describe("M5 review fix 3 REST revocation", () => {
     expect(body.messages[0].sender).toMatchObject({ type: "user", displayName: "owner" });
     expect(body.nextCursor).toBe(2);
     expect(body.truncated).toBe(true);
+    expect(body.total).toBe(3);
+    expect(body.oldestSeq).toBe(1);
     expect(body.eventCursor).toBeGreaterThanOrEqual(3);
     expect(body.contextMaxChars).toBe(12000);
 
@@ -784,6 +786,8 @@ describe("M5 review fix 3 REST revocation", () => {
     expect(after.statusCode).toBe(200);
     expect(after.json().messages.map((message: { seq: number }) => message.seq)).toEqual([2, 3]);
     expect(after.json().truncated).toBe(false);
+    expect(after.json().total).toBe(2);
+    expect(after.json().oldestSeq).toBe(2);
   });
 
   it("serves thread context only to members of the thread group", async () => {

@@ -32,6 +32,7 @@ export interface PendingTurnRecord {
   state: TurnState;
   createdAt: string;
   updatedAt: string;
+  receivedAt?: string | null;
   error?: string;
 }
 

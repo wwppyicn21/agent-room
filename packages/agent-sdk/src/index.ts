@@ -121,6 +121,8 @@ export interface AgentGroupContext {
   messages: AgentContextMessage[];
   nextCursor: number | null;
   eventCursor: number;
+  total?: number;
+  oldestSeq?: number | null;
   truncated: boolean;
   contextMaxChars: number;
 }
