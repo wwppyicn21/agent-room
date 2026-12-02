@@ -24,6 +24,7 @@
     "@deepseek-ai/schemastery": "~3.19.0",
     "@room/agent-sdk": "workspace:*",
     "@room/config": "workspace:*",
+    "@room/protocol": "workspace:*",
     "esbuild": "^0.27.0"
   },
   "dsh": {
