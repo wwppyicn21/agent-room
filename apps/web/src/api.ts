@@ -168,6 +168,7 @@ export interface Delivery {
   deliveredAt: number | null;
   ackedAt: number | null;
   failedAt: number | null;
+  lastError: string | null;
 }
 
 export interface DeliveryItem {

@@ -180,6 +180,7 @@ export function DiagnosticsView({
                   <th>Event</th>
                   <th>状态</th>
                   <th>尝试</th>
+                  <th>最近错误</th>
                   <th>创建</th>
                 </tr>
               </thead>
@@ -201,6 +202,13 @@ export function DiagnosticsView({
                       </span>
                     </td>
                     <td>{item.delivery.attempts}</td>
+                    <td className="small" title={item.delivery.lastError ?? ""}>
+                      {item.delivery.lastError
+                        ? item.delivery.lastError.length > 60
+                          ? `${item.delivery.lastError.slice(0, 60)}…`
+                          : item.delivery.lastError
+                        : "—"}
+                    </td>
                     <td className="small">{formatTime(item.delivery.createdAt)}</td>
                   </tr>
                 ))}
