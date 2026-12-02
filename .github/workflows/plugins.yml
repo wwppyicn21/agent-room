@@ -8,6 +8,8 @@ on:
       - packages/agent-sdk/**
       - packages/protocol/**
       - packages/config/**
+      - packages/database/**
+      - apps/server/**
       - .github/workflows/plugins.yml
   pull_request:
     paths:
@@ -15,6 +17,8 @@ on:
       - packages/agent-sdk/**
       - packages/protocol/**
       - packages/config/**
+      - packages/database/**
+      - apps/server/**
       - .github/workflows/plugins.yml
 
 permissions:

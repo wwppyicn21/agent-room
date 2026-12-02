@@ -15,6 +15,7 @@ export default defineConfig({
     alias: {
       "@room/agent-sdk": resolveWorkspace("../../packages/agent-sdk/src/index.ts"),
       "@room/config": resolveWorkspace("../../packages/config/src/index.ts"),
+      "@room/database": resolveWorkspace("../../packages/database/src/index.ts"),
       "@room/protocol": resolveWorkspace("../../packages/protocol/src/index.ts"),
     },
   },
