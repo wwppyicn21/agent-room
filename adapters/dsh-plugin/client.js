@@ -1,4 +1,4 @@
-/* global window */
+/* global document, window */
 /**
  * DSH Client half for @room/dsh-plugin.
  *
@@ -67,6 +67,22 @@ window.__ModuleLoader__.load({
       legacyWorkspaceHint: "Legacy path (used only until you select a workspace):",
       workspacePathHint: "Selected workspace path:",
       autoMap: "Create a session automatically for a new group",
+      emptyAuto: "No manual mapping. Auto-created mappings appear in Runtime status above.",
+      runtime: "Runtime status",
+      runtimeHint:
+        "Read-only live view from the plugin. Refreshes every 5 seconds; mappings are persisted in deliveries.json.",
+      runtimeUnavailable: "Runtime status is unavailable.",
+      connected: "Connected",
+      disconnected: "Disconnected",
+      agentId: "Agent ID",
+      deliveryCounts: "Deliveries",
+      mappings: "Mappings",
+      noMappingsRuntime: "No mapping has been created yet.",
+      lastSeq: "Last seq",
+      contextEpoch: "Epoch",
+      mappingState: "State",
+      stateActive: "active",
+      stateStale: "handoff",
     };
     const zh = {
       tab: "Agent Room",
@@ -114,6 +130,21 @@ window.__ModuleLoader__.load({
       legacyWorkspaceHint: "旧版路径（选择工作区后不再使用）：",
       workspacePathHint: "所选工作区路径：",
       autoMap: "新群组首次收到消息时自动创建会话",
+      emptyAuto: "没有手动映射。自动创建的映射显示在上方运行状态中。",
+      runtime: "运行状态",
+      runtimeHint: "插件提供的只读实时状态，每 5 秒刷新；映射持久化在 deliveries.json。",
+      runtimeUnavailable: "暂时读取不到运行状态。",
+      connected: "已连接",
+      disconnected: "未连接",
+      agentId: "Agent ID",
+      deliveryCounts: "投递",
+      mappings: "映射",
+      noMappingsRuntime: "还没有创建任何映射。",
+      lastSeq: "最后 seq",
+      contextEpoch: "轮次",
+      mappingState: "状态",
+      stateActive: "正常",
+      stateStale: "handoff",
     };
 
     function arrayValue(value) {
@@ -158,6 +189,36 @@ window.__ModuleLoader__.load({
       const [error, setError] = React.useState("");
       const [notice, setNotice] = React.useState("");
       const [busy, setBusy] = React.useState(false);
+      const [runtime, setRuntime] = React.useState(null);
+      const [runtimeError, setRuntimeError] = React.useState("");
+      React.useEffect(() => {
+        let active = true;
+        const load = async () => {
+          try {
+            const endpoint = new URL("agent-room/api/state", document.baseURI);
+            const response = await fetch(endpoint.toString(), {
+              credentials: "same-origin",
+              cache: "no-store",
+            });
+            if (!response.ok) throw new Error(`HTTP ${response.status}`);
+            const payload = await response.json();
+            if (!active) return;
+            setRuntime(payload && payload.state ? payload.state : null);
+            setRuntimeError("");
+          } catch (cause) {
+            if (active) {
+              setRuntime(null);
+              setRuntimeError(cause && cause.message ? String(cause.message) : "error");
+            }
+          }
+        };
+        void load();
+        const timer = window.setInterval(() => void load(), 5000);
+        return () => {
+          active = false;
+          window.clearInterval(timer);
+        };
+      }, []);
       const workspaceSource = props.workspaces && props.workspaces.list;
       const workspaceItems = React.useSyncExternalStore(
         React.useCallback(
@@ -487,6 +548,52 @@ window.__ModuleLoader__.load({
         h(
           "section",
           { style: cardStyle },
+          h("h3", { style: { margin: "0 0 8px", fontSize: 14 } }, t("runtime")),
+          h("p", { style: { margin: "0 0 10px", fontSize: 12, opacity: 0.62 } }, t("runtimeHint")),
+          runtimeError
+            ? h(
+                "p",
+                { style: { margin: 0, fontSize: 12, opacity: 0.7 } },
+                `${t("runtimeUnavailable")} (${runtimeError})`,
+              )
+            : runtime
+              ? h(
+                  "div",
+                  { style: { display: "grid", gap: 6, fontSize: 12 } },
+                  h(
+                    "div",
+                    null,
+                    `${runtime.connected ? t("connected") : t("disconnected")} · ${t("agentId")}: ${runtime.agentId || "—"}`,
+                  ),
+                  h(
+                    "div",
+                    null,
+                    `${t("deliveryCounts")}: pending ${runtime.deliveries.pending} · processing ${runtime.deliveries.processing} · completed ${runtime.deliveries.completed} · failed ${runtime.deliveries.failed}`,
+                  ),
+                  h(
+                    "div",
+                    { style: { marginTop: 4 } },
+                    h("div", { style: { opacity: 0.72, marginBottom: 4 } }, t("mappings")),
+                    runtime.mappings.length === 0
+                      ? h("div", { style: { opacity: 0.62 } }, t("noMappingsRuntime"))
+                      : h(
+                          "div",
+                          { style: { display: "grid", gap: 4, fontFamily: "monospace" } },
+                          runtime.mappings.map((mapping) =>
+                            h(
+                              "div",
+                              { key: mapping.groupId },
+                              `${mapping.groupId} → ${mapping.sessionId} · ${t("lastSeq")} ${mapping.lastSeenSeq ?? "—"} · ${t("contextEpoch")} ${mapping.contextEpoch} · ${mapping.stale ? t("stateStale") : t("stateActive")}`,
+                            ),
+                          ),
+                        ),
+                  ),
+                )
+              : h("p", { style: { margin: 0, fontSize: 12, opacity: 0.62 } }, t("loading")),
+        ),
+        h(
+          "section",
+          { style: cardStyle },
           h("h3", { style: { margin: "0 0 4px", fontSize: 14 } }, t("forwarding")),
           h(
             "p",
@@ -500,7 +607,11 @@ window.__ModuleLoader__.load({
           ),
           rows,
           rows.length === 0
-            ? h("p", { style: { margin: "0 0 10px", fontSize: 12, opacity: 0.62 } }, t("empty"))
+            ? h(
+                "p",
+                { style: { margin: "0 0 10px", fontSize: 12, opacity: 0.62 } },
+                runtime && runtime.mappings.length > 0 ? t("emptyAuto") : t("empty"),
+              )
             : null,
           h(
             "button",

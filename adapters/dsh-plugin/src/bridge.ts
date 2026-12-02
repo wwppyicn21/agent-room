@@ -180,6 +180,43 @@ export class RoomBridge {
     };
   }
 
+  /** Read-only state for the plugin detail page (no secrets). */
+  snapshot(): {
+    connected: boolean;
+    agentId: string | null;
+    fingerprint: string | null;
+    roomBaseUrl: string;
+    deliveries: ReturnType<DeliveryStore["counts"]>;
+    mappings: {
+      groupId: string;
+      sessionId: string;
+      label: string | null;
+      lastSeenSeq: number | null;
+      contextEpoch: number;
+      handoff: string | null;
+      stale: boolean;
+    }[];
+    lastError: string | null;
+  } {
+    return {
+      connected: this.connected,
+      agentId: this.agentId,
+      fingerprint: this.keys?.fingerprint ?? null,
+      roomBaseUrl: this.config.roomBaseUrl,
+      deliveries: this.store.counts(),
+      mappings: [...this.mappings.values()].map((mapping) => ({
+        groupId: mapping.groupId,
+        sessionId: mapping.sessionId,
+        label: mapping.label ?? null,
+        lastSeenSeq: mapping.lastSeenSeq ?? null,
+        contextEpoch: mapping.contextEpoch ?? 0,
+        handoff: mapping.handoff ?? null,
+        stale: Boolean(mapping.handoff),
+      })),
+      lastError: this.lastError,
+    };
+  }
+
   async start(): Promise<void> {
     if (this.started) return;
     this.started = true;

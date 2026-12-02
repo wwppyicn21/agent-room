@@ -2,6 +2,7 @@ import { readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Config, type PluginConfig } from "./config.js";
 import { RoomBridge, type DshContextLike } from "./bridge.js";
+import { agentRoomHttpHandler, type WebServerLike } from "./httpApi.js";
 
 export const name = "agent-room";
 export const inject = ["sessionController", "sessionQuery"];
@@ -115,6 +116,17 @@ export function apply(ctx: DshContextLike, config: Partial<PluginConfig>): void 
     ctx,
     publishPublicKey: (publicKey) => publishPublicKey(ctx, publicKey),
   });
+  const webServer = ctx.get("webServer") as WebServerLike | undefined;
+  if (webServer?.register) {
+    ctx.effect(
+      () =>
+        webServer.register({
+          kind: "prefix",
+          path: "/agent-room",
+          handler: agentRoomHttpHandler(bridge),
+        }),
+    );
+  }
   ctx.effect(() => {
     bridge.start().catch((error: unknown) => {
       ctx.logger.error(

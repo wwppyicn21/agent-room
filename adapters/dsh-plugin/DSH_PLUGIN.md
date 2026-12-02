@@ -64,6 +64,23 @@ Room URL 变化时自动重连）。其余字段仍通过 profile patch / 配置
 - 管理员在插件详情页修改 `groups`/`defaultWorkspace`/`autoMapNewGroups` 后约 1 秒内生效；
   `roomBaseUrl` 变化会自动断开并重连。
 
+### 1.1 运行状态面板（插件详情页）
+
+插件详情页的 Configuration 区域包含 **Runtime status** 卡片，直接读取 Host 暴露的只读接口：
+
+```text
+GET /agent-room/api/state
+```
+
+返回 `connected`、`agentId`、公钥指纹、Room 地址、Delivery 计数，以及每个映射的
+`groupId`、`sessionId`、`lastSeenSeq`、`contextEpoch`、`handoff` 与 `stale`（handoff 待处理）。
+它只返回非敏感状态，不包含私钥、Session 内容或 Room 消息正文；页面每 5 秒刷新一次。
+
+这个模式参考了 bothouse 的 DSH 插件：Host 用 `ctx.webServer.register({kind:'prefix'})`
+提供同源 HTTP 接口，Client half 用普通 `fetch` 读取，不经过 config 文档，也不把运行时状态
+塞进配置。Host 接口只注册在 DSH web 的同源路径下，对外暴露 DSH 时必须由反向代理/Access
+先做认证。
+
 ## 2. 身份与私钥
 
 - 首次启动时在 `agentKeyPath`（默认 `$DSH_PROFILE_DIR/agent-room/agent-key.pem`）
