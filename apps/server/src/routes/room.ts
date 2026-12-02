@@ -63,6 +63,7 @@ import {
   listGroupDeliveries,
   listGroupEvents,
   listThreadEvents,
+  retryDelivery,
 } from "../modules/events.js";
 import { liveSessionAgentIds, requireAgentSession } from "../modules/agentAuth.js";
 import { UnauthorizedError, ValidationError } from "../modules/errors.js";
@@ -666,6 +667,14 @@ export function registerRoomRoutes(app: FastifyInstance, deps: RoomRouteDependen
       status: deliveryStatus.success ? deliveryStatus.data : undefined,
       agentId,
     });
+  });
+
+  app.post("/api/v1/groups/:groupId/deliveries/:deliveryId/retry", async (request) => {
+    const actor = actorOf(request);
+    const { groupId, deliveryId } = params<{ groupId: string; deliveryId: string }>(request);
+    return {
+      delivery: retryDelivery(ctx, { groupId, deliveryId, actorUserId: actor.id }),
+    };
   });
 
   app.get("/api/v1/agent/groups", async (request) => {

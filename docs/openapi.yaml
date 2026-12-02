@@ -722,6 +722,21 @@ paths:
         "200": { description: Counts by status and oldest pending timestamp }
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
+  /api/v1/groups/{groupId}/deliveries/{deliveryId}/retry:
+    parameters:
+      - $ref: "#/components/parameters/groupId"
+      - name: deliveryId
+        in: path
+        required: true
+        schema: { type: string }
+    post:
+      summary: Retry a failed delivery (group manager only)
+      security: [{ accessJWT: [] }, { devUser: [] }]
+      responses:
+        "200": { description: Delivery requeued as pending }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
   /api/v1/groups/{groupId}/workspaces:
     parameters:
       - $ref: "#/components/parameters/groupId"

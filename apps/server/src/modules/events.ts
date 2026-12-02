@@ -19,6 +19,7 @@ import {
   requireGroupMember,
 } from "./permissions.js";
 import type { Actor } from "./permissions.js";
+import { recordAudit } from "./audit.js";
 
 export type SystemActor = { readonly type: "system"; readonly id: string };
 export type EventActor = Actor | SystemActor;
@@ -547,4 +548,56 @@ export function listGroupEvents(
     .all();
   const last = items.at(-1);
   return { items, nextCursor: items.length === limit && last ? last.id : null };
+}
+
+/** failed -> pending, for an administrator retrying a delivery after the cause is fixed. */
+export function retryDelivery(
+  ctx: RoomContext,
+  input: { groupId: string; deliveryId: string; actorUserId: string; now?: number },
+): AgentDeliveryRow {
+  const row = ctx.db
+    .select({ delivery: agentDeliveries, groupId: events.groupId })
+    .from(agentDeliveries)
+    .innerJoin(events, eq(events.id, agentDeliveries.eventId))
+    .where(eq(agentDeliveries.id, input.deliveryId))
+    .get();
+  if (!row) throw new NotFoundError(`delivery ${input.deliveryId} was not found`);
+  if (row.groupId !== input.groupId) {
+    throw new NotFoundError(`delivery ${input.deliveryId} was not found in group ${input.groupId}`);
+  }
+  requireGroupManager(ctx.db, input.groupId, { type: "user", id: input.actorUserId });
+  if (row.delivery.status !== "failed") {
+    throw new ConflictError(
+      `delivery ${row.delivery.id} is ${row.delivery.status}; only failed deliveries can be retried`,
+    );
+  }
+  const now = input.now ?? ctx.now();
+  ctx.db
+    .update(agentDeliveries)
+    .set({
+      status: "pending",
+      attempts: 0,
+      deliveredAt: null,
+      ackedAt: null,
+      lastError: null,
+    })
+    .where(eq(agentDeliveries.id, row.delivery.id))
+    .run();
+  recordAudit(ctx.db, {
+    actorType: "user",
+    actorId: input.actorUserId,
+    action: "delivery.retry",
+    targetType: "agent_delivery",
+    targetId: row.delivery.id,
+    metadata: { groupId: input.groupId, agentId: row.delivery.agentId },
+    createdAt: now,
+  });
+  return {
+    ...row.delivery,
+    status: "pending",
+    attempts: 0,
+    deliveredAt: null,
+    ackedAt: null,
+    lastError: null,
+  };
 }

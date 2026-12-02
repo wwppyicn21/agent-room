@@ -1207,5 +1207,7 @@ M6 卸载/更新验收、M7、M9。
 - SDK：`AgentClient.failDelivery()` 等待 `event.fail.ok`，断线/关闭时 reject 所有等待者。
 - 插件：`RoomBridge.reportFailure()` 统一上报；Session 缺失时 `recoverMapping()` 自动创建新
   Session、写 handoff、递增 `contextEpoch`；测试 5 files / 61 tests。
-- Web：Delivery 诊断表新增「最近错误」列，显示 `event.fail` 写入的 `lastError`。
+- Web：Delivery 诊断表新增「最近错误」列与失败重试按钮，显示 `event.fail` 写入的 `lastError`。
+- 服务端：`POST /api/v1/groups/:groupId/deliveries/:deliveryId/retry` 由群管理员把 failed 重置为 pending；
+  `delivery-diagnostics.test.ts` 增 2 例。
 - 文档：AUTH §18、DSH_PLUGIN Delivery 章节。

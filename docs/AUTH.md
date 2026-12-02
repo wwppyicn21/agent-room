@@ -252,5 +252,7 @@ Codex / 第三方 Plugin 除 WebSocket 外，也可用同一 Agent Bearer 会话
   - 默认/`retryable: false`：标记 `failed`，记录 `lastError = "<code>: <message>"`，不再重投；
   - 只允许操作该 Agent 自己的 delivery；成功回 `event.fail.ok { deliveryId, status: "pending" | "failed" }`。
 - 插件在 Session 缺失、Prompt 失败、回复发送失败等路径调用 SDK `failDelivery()`；可重试错误不静默 ack。
+- 群组 owner/admin 可调用 `POST /api/v1/groups/:groupId/deliveries/:deliveryId/retry` 把 failed 的
+  delivery 重置为 pending（attempts 归零、清空 lastError），由 Agent 下一轮 poll 重投。
 - Session 失效重建：映射的 Session 不可用时，若启用 `autoMapNewGroups` 且有默认工作区，插件创建新
   Session、`contextEpoch+1`、写入 handoff，并用最近历史重建 Prompt；成功后清空 handoff 并推进 `lastSeenSeq`。

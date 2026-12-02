@@ -167,7 +167,6 @@ export interface Delivery {
   createdAt: number;
   deliveredAt: number | null;
   ackedAt: number | null;
-  failedAt: number | null;
   lastError: string | null;
 }
 
@@ -538,6 +537,10 @@ export class ApiClient {
     options: { status?: string; agentId?: string; limit?: number; cursor?: string } = {},
   ): Promise<{ items: DeliveryItem[]; nextCursor: string | null }> {
     return this.get(`/api/v1/groups/${groupId}/deliveries${queryString(options)}`);
+  }
+
+  retryDelivery(groupId: string, deliveryId: string): Promise<{ delivery: Delivery }> {
+    return this.post(`/api/v1/groups/${groupId}/deliveries/${deliveryId}/retry`, undefined);
   }
 
   deliveryStats(groupId: string): Promise<DeliveryStats> {

@@ -186,4 +186,72 @@ describe("delivery diagnostics", () => {
     });
     expect(pending.json().items).toEqual([]);
   });
+
+  it("lets a manager retry a failed delivery", async () => {
+    const { app, ctx, owner } = await setup();
+    const groupId = createGroup(ctx, { name: "g", createdByUserId: owner }).id;
+    const agent = registerAgent(ctx, {
+      displayName: "agent",
+      runtime: "test",
+      actorUserId: owner,
+    });
+    addMember(ctx, { groupId, actorUserId: owner, memberType: "agent", memberId: agent.id });
+    const delivery = seedDelivery(ctx, owner, groupId, agent.id);
+    ctx.db
+      .update(agentDeliveries)
+      .set({ status: "failed", lastError: "prompt failed", attempts: 4 })
+      .where(eq(agentDeliveries.id, delivery.id))
+      .run();
+
+    const response = await app.inject({
+      method: "POST",
+      url: `/api/v1/groups/${groupId}/deliveries/${delivery.id}/retry`,
+      headers: { "x-dev-user-id": owner },
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.json().delivery).toMatchObject({
+      id: delivery.id,
+      status: "pending",
+      attempts: 0,
+      lastError: null,
+    });
+  });
+
+  it("rejects retry from a non-manager and for a non-failed delivery", async () => {
+    const { app, ctx, owner } = await setup();
+    const groupId = createGroup(ctx, { name: "g", createdByUserId: owner }).id;
+    const agent = registerAgent(ctx, {
+      displayName: "agent",
+      runtime: "test",
+      actorUserId: owner,
+    });
+    addMember(ctx, { groupId, actorUserId: owner, memberType: "agent", memberId: agent.id });
+    const member = createUser(ctx, {
+      displayName: "member",
+      role: "member",
+      actorUserId: owner,
+    }).id;
+    addMember(ctx, { groupId, actorUserId: owner, memberType: "user", memberId: member });
+    const failed = seedDelivery(ctx, owner, groupId, agent.id);
+    ctx.db
+      .update(agentDeliveries)
+      .set({ status: "failed", lastError: "boom" })
+      .where(eq(agentDeliveries.id, failed.id))
+      .run();
+
+    const forbidden = await app.inject({
+      method: "POST",
+      url: `/api/v1/groups/${groupId}/deliveries/${failed.id}/retry`,
+      headers: { "x-dev-user-id": member },
+    });
+    expect(forbidden.statusCode).toBe(403);
+
+    const pending = seedDelivery(ctx, owner, groupId, agent.id);
+    const conflict = await app.inject({
+      method: "POST",
+      url: `/api/v1/groups/${groupId}/deliveries/${pending.id}/retry`,
+      headers: { "x-dev-user-id": owner },
+    });
+    expect(conflict.statusCode).toBe(409);
+  });
 });

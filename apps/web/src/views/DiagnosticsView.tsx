@@ -126,6 +126,15 @@ export function DiagnosticsView({
     void loadEvents();
   }, [loadEvents]);
 
+  const retryDelivery = async (item: DeliveryItem): Promise<void> => {
+    try {
+      await api.retryDelivery(group.id, item.delivery.id);
+      await Promise.all([loadStats(), loadDeliveries()]);
+    } catch (error) {
+      onError(error);
+    }
+  };
+
   return (
     <div className="stack">
       {canManage === false && (
@@ -182,6 +191,7 @@ export function DiagnosticsView({
                   <th>尝试</th>
                   <th>最近错误</th>
                   <th>创建</th>
+                  <th />
                 </tr>
               </thead>
               <tbody>
@@ -210,6 +220,13 @@ export function DiagnosticsView({
                         : "—"}
                     </td>
                     <td className="small">{formatTime(item.delivery.createdAt)}</td>
+                    <td>
+                      {item.delivery.status === "failed" && (
+                        <Button variant="ghost" onClick={() => void retryDelivery(item)}>
+                          重试
+                        </Button>
+                      )}
+                    </td>
                   </tr>
                 ))}
               </tbody>
