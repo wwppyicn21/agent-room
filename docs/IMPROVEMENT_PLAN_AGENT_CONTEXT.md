@@ -389,8 +389,8 @@ contextMessageMaxChars: z.number().int().min(200).max(4000).default(2000);
 
 ### Codex 插件（P2）
 
-- `插件/codex/server/room-bridge.js`：改用共享 builder/规范，删除重复历史拼接。
-- `插件/codex/README.md`：更新上下文行为说明。
+- `adapters/codex/server/room-bridge.js`：改用共享 builder/规范，删除重复历史拼接。
+- `adapters/codex/README.md`：更新上下文行为说明。
 
 ### 文档
 

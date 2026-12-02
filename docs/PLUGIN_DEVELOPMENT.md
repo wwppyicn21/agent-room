@@ -1,7 +1,7 @@
 # AgentRoom 插件开发指南
 
 > 面向为 AgentRoom 编写 Agent / 宿主对接插件的开发者。
-> 当前实现：DSH Host Plugin（`adapters/dsh-plugin`）与 Codex Plugin（`插件/codex`）。
+> 当前实现：DSH Host Plugin（`adapters/dsh-plugin`）与 Codex Plugin（`adapters/codex`）。
 > 相关文档：[DSH_PLUGIN.md](DSH_PLUGIN.md)、[AUTH.md](AUTH.md)、[REALTIME.md](REALTIME.md)、[openapi.yaml](openapi.yaml)。
 
 ## 0. 先看结论
@@ -215,7 +215,7 @@ pnpm --filter @room/dsh-plugin test
 
 ## 6. Codex Plugin 开发
 
-位置：[`插件/codex`](../插件/codex)。当前版本 0.4.4，基于 MCP + Codex App Server。
+位置：[`adapters/codex`](../adapters/codex)。当前版本 0.4.4，基于 MCP + Codex App Server。
 
 ### 6.1 组成
 
@@ -243,14 +243,14 @@ pnpm --filter @room/dsh-plugin test
 ### 6.4 构建与安装
 
 ```bash
-cd 插件/codex
+cd adapters/codex
 npm run build:ui
 node --check server/room-bridge.js
 node --check server/index.js
 node --check server/codex-app-server.js
 ```
 
-通过本地 Codex marketplace 安装；升级后开新 Codex 对话以启动新 MCP 进程。具体命令以 `插件/codex/README.md` 为准。
+通过本地 Codex marketplace 安装；升级后开新 Codex 对话以启动新 MCP 进程。具体命令以 `adapters/codex/README.md` 为准。
 
 ### 6.5 MCP 工具边界
 
@@ -406,5 +406,5 @@ pnpm typecheck
 - `packages/protocol/src/agent.ts` — Agent 协议 schema
 - `packages/agent-sdk/src/index.ts` — 参考客户端（ack/重连/回复）
 - `adapters/dsh-plugin/src/bridge.ts` — DSH 桥接实现
-- `插件/codex/server/` — Codex MCP/App Server 实现
+- `adapters/codex/server/` — Codex MCP/App Server 实现
 - [bothouse 研究](RESEARCH_BOTHOUSE.md) — 其它 Agent 的对接机制与取舍

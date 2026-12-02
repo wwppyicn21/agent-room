@@ -2,6 +2,7 @@ packages:
   - "apps/*"
   - "packages/*"
   - "adapters/*"
+  - "!adapters/codex"
 
 nodeLinker: hoisted
 packageImportMethod: copy
