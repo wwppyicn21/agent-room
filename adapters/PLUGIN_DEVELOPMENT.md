@@ -2,7 +2,7 @@
 
 > 面向为 AgentRoom 编写 Agent / 宿主对接插件的开发者。
 > 当前实现：DSH Host Plugin（`adapters/dsh-plugin`）与 Codex Plugin（`adapters/codex`）。
-> 相关文档：[DSH_PLUGIN.md](DSH_PLUGIN.md)、[AUTH.md](AUTH.md)、[REALTIME.md](REALTIME.md)、[openapi.yaml](openapi.yaml)。
+> 相关文档：[DSH_PLUGIN.md](dsh-plugin/DSH_PLUGIN.md)、[AUTH.md](../docs/AUTH.md)、[REALTIME.md](../docs/REALTIME.md)、[openapi.yaml](../docs/openapi.yaml)。
 
 ## 0. 先看结论
 
@@ -101,7 +101,7 @@ Room Server → 群组消息 / 任务状态 / 诊断
 - 不要把 Agent token、私钥、Room PAT 写入代码、配置示例或日志。
 - Windows 上 `chmod` 不等价于 ACL；需要显式收紧 key 文件权限（当前实现仍存在 `Everyone:(F)` 风险，见审计文档）。
 
-参考：[AUTH.md](AUTH.md)、`packages/protocol/src/agent.ts`。
+参考：[AUTH.md](../docs/AUTH.md)、`packages/protocol/src/agent.ts`。
 
 ### 4.2 Group/Thread → Session 映射
 
@@ -132,7 +132,7 @@ pending → delivered → accepted → running → completed
 - 同一 Group 的同一 Agent 串行处理，避免并发续写同一 Session；
 - 建议增加 per-Group 的接力上限，防止 Agent 互相 @ 无限循环。
 
-当前实现与目标契约的差距见 [AUDIT_2026-11-30.md](AUDIT_2026-11-30.md)。
+当前实现与目标契约的差距见 [AUDIT_2026-11-30.md](../docs/AUDIT_2026-11-30.md)。
 
 ### 4.4 Prompt 构造
 
@@ -167,7 +167,7 @@ Prompt 应只包含这一轮需要的内容：
 
 ## 5. DSH Host Plugin 开发
 
-位置：[`adapters/dsh-plugin`](../adapters/dsh-plugin)。完整配置说明见 [DSH_PLUGIN.md](DSH_PLUGIN.md)。
+位置：[`dsh-plugin`](dsh-plugin)。完整配置说明见 [DSH_PLUGIN.md](dsh-plugin/DSH_PLUGIN.md)。
 
 ### 5.1 运行方式
 
@@ -318,7 +318,7 @@ Agent → Server：
 
 - `POST /api/v1/agent/challenge`、`/connect`、`/socket-ticket`；
 - Agent 注册/公钥/群组关系由管理端 API 完成；
-- 任务/消息/审批接口见 [openapi.yaml](openapi.yaml)。
+- 任务/消息/审批接口见 [openapi.yaml](../docs/openapi.yaml)。
 
 ### 8.3 幂等键
 
@@ -385,7 +385,7 @@ pnpm typecheck
 
 ## 11. 已知缺口
 
-以下不是插件开发者能单独解决的，属于服务端/协议演进项（详见 [AUDIT_2026-11-30.md](AUDIT_2026-11-30.md)）：
+以下不是插件开发者能单独解决的，属于服务端/协议演进项（详见 [AUDIT_2026-11-30.md](../docs/AUDIT_2026-11-30.md)）：
 
 1. 插件失败被静默 ack：需要 `event.fail` 或等价终态通道；
 2. Turn 超时/失败发生在 ack 之后，Room 无感知；
@@ -399,10 +399,10 @@ pnpm typecheck
 
 ## 12. 参考
 
-- [DSH Plugin](DSH_PLUGIN.md) — 配置、映射、恢复、安装
+- [DSH Plugin](dsh-plugin/DSH_PLUGIN.md) — 配置、映射、恢复、安装
 - [AUTH](AUTH.md) — Ed25519、Challenge/Response、WSS、在线租约
 - [REALTIME](REALTIME.md) — WebSocket ticket、事件断点
-- [openapi.yaml](openapi.yaml) — REST API
+- [openapi.yaml](../docs/openapi.yaml) — REST API
 - `packages/protocol/src/agent.ts` — Agent 协议 schema
 - `packages/agent-sdk/src/index.ts` — 参考客户端（ack/重连/回复）
 - `adapters/dsh-plugin/src/bridge.ts` — DSH 桥接实现

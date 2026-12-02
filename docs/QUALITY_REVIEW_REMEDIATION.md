@@ -21,25 +21,25 @@ DeliveryStore 并发写、CI、WebSocket 安全与浏览器 E2E。所有结论�
 
 ## 2. 修改文件清单
 
-| 文件                                                                                                      | 原因                                                                                                         |
-| --------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| `packages/config/src/index.ts`、`packages/config/test/config.test.ts`                                     | 新增 `REALTIME_ALLOWED_ORIGINS`、`REALTIME_MAX_CONNECTIONS_PER_USER`、`REALTIME_TICKETS_PER_MINUTE` 及校验。 |
-| `apps/server/src/modules/realtime.ts`                                                                     | Ticket 兑换二次校验、连接登记 `RealtimeHub`、推送前权限复核、Origin 判断、连接/速率限制。                    |
-| `apps/server/src/modules/context.ts`                                                                      | `RoomContext.realtime` 可选 hub。                                                                            |
-| `apps/server/src/routes/realtime.ts`                                                                      | Origin/连接数/限流接入，注册到 hub。                                                                         |
-| `apps/server/src/app.ts`                                                                                  | 创建并注入 `RealtimeHub` 与路由依赖。                                                                        |
-| `apps/server/src/modules/users.ts`                                                                        | 禁用用户后关闭其浏览器实时连接。                                                                             |
-| `apps/server/src/modules/groups.ts`                                                                       | 移除用户后撤销其对应 Group 订阅。                                                                            |
-| `apps/server/test/realtime-revocation.test.ts`                                                            | 9 例权限生命周期、Origin、限流、连接上限测试。                                                               |
-| `adapters/dsh-plugin/src/store.ts`                                                                        | v2 持久化（delivery + turn）、写串行化、唯一 tmp、残留清理、保留期清理。                                     |
-| `adapters/dsh-plugin/src/config.ts`                                                                       | `deliveryRetentionDays`（默认 30）。                                                                         |
-| `adapters/dsh-plugin/src/bridge.ts`                                                                       | Prompt 前记录 turn；turn 结束持久化；重启后按 Session 快照恢复；回复使用稳定 `clientMessageId`。             |
-| `adapters/dsh-plugin/test/store.test.ts`、`bridge.test.ts`                                                | 并发/保留下沉与恢复场景测试。                                                                                |
-| `apps/web/src/realtime.ts`、`apps/web/src/views/ChatView.tsx`、`apps/web/src/api.ts`                      | 修复实时 `payload` 对象解析、重连游标和 effect 抖动；暴露 dev 重连测试钩子。                                 |
-| `playwright.config.ts`、`e2e/room.spec.ts`                                                                | 浏览器 E2E（真实 Room Server + Vite dev server）。                                                           |
-| `.github/workflows/ci.yml`                                                                                | 增加 Playwright 浏览器安装与 `pnpm e2e`。                                                                    |
-| `README.md`、`docs/PROGRESS.md`、`docs/REALTIME.md`、`docs/DSH_PLUGIN.md`、`config/agentroom.env.example` | 状态、配置、测试与已知边界同步。                                                                             |
-| `.gitignore`、`.prettierignore`                                                                           | 忽略 `test-results/`、`playwright-report/`。                                                                 |
+| 文件                                                                                                                     | 原因                                                                                                         |
+| ------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------ |
+| `packages/config/src/index.ts`、`packages/config/test/config.test.ts`                                                    | 新增 `REALTIME_ALLOWED_ORIGINS`、`REALTIME_MAX_CONNECTIONS_PER_USER`、`REALTIME_TICKETS_PER_MINUTE` 及校验。 |
+| `apps/server/src/modules/realtime.ts`                                                                                    | Ticket 兑换二次校验、连接登记 `RealtimeHub`、推送前权限复核、Origin 判断、连接/速率限制。                    |
+| `apps/server/src/modules/context.ts`                                                                                     | `RoomContext.realtime` 可选 hub。                                                                            |
+| `apps/server/src/routes/realtime.ts`                                                                                     | Origin/连接数/限流接入，注册到 hub。                                                                         |
+| `apps/server/src/app.ts`                                                                                                 | 创建并注入 `RealtimeHub` 与路由依赖。                                                                        |
+| `apps/server/src/modules/users.ts`                                                                                       | 禁用用户后关闭其浏览器实时连接。                                                                             |
+| `apps/server/src/modules/groups.ts`                                                                                      | 移除用户后撤销其对应 Group 订阅。                                                                            |
+| `apps/server/test/realtime-revocation.test.ts`                                                                           | 9 例权限生命周期、Origin、限流、连接上限测试。                                                               |
+| `adapters/dsh-plugin/src/store.ts`                                                                                       | v2 持久化（delivery + turn）、写串行化、唯一 tmp、残留清理、保留期清理。                                     |
+| `adapters/dsh-plugin/src/config.ts`                                                                                      | `deliveryRetentionDays`（默认 30）。                                                                         |
+| `adapters/dsh-plugin/src/bridge.ts`                                                                                      | Prompt 前记录 turn；turn 结束持久化；重启后按 Session 快照恢复；回复使用稳定 `clientMessageId`。             |
+| `adapters/dsh-plugin/test/store.test.ts`、`bridge.test.ts`                                                               | 并发/保留下沉与恢复场景测试。                                                                                |
+| `apps/web/src/realtime.ts`、`apps/web/src/views/ChatView.tsx`、`apps/web/src/api.ts`                                     | 修复实时 `payload` 对象解析、重连游标和 effect 抖动；暴露 dev 重连测试钩子。                                 |
+| `playwright.config.ts`、`e2e/room.spec.ts`                                                                               | 浏览器 E2E（真实 Room Server + Vite dev server）。                                                           |
+| `.github/workflows/ci.yml`                                                                                               | 增加 Playwright 浏览器安装与 `pnpm e2e`。                                                                    |
+| `README.md`、`docs/PROGRESS.md`、`docs/REALTIME.md`、`adapters/dsh-plugin/DSH_PLUGIN.md`、`config/agentroom.env.example` | 状态、配置、测试与已知边界同步。                                                                             |
+| `.gitignore`、`.prettierignore`                                                                                          | 忽略 `test-results/`、`playwright-report/`。                                                                 |
 
 ## 3. 测试结果
 

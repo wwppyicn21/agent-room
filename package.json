@@ -14,8 +14,8 @@
     ]
   },
   "scripts": {
-    "build": "pnpm -r --if-present build",
-    "typecheck": "pnpm -r --if-present typecheck",
+    "build": "pnpm -r --filter './apps/*' --filter './packages/*' --if-present build",
+    "typecheck": "pnpm -r --filter './apps/*' --filter './packages/*' --if-present typecheck",
     "lint": "eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
@@ -25,7 +25,10 @@
     "db:init": "pnpm --filter @room/database db:init",
     "db:generate": "pnpm --filter @room/database db:generate",
     "e2e": "node scripts/clean-e2e.mjs && playwright test",
-    "e2e:install": "playwright install chromium"
+    "e2e:install": "playwright install chromium",
+    "plugin:build": "pnpm --filter @room/dsh-plugin build",
+    "plugin:typecheck": "pnpm --filter @room/dsh-plugin typecheck",
+    "plugin:test": "vitest run --config adapters/dsh-plugin/vitest.config.ts"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.1",

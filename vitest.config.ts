@@ -8,11 +8,7 @@ const isWindows = process.platform === "win32";
 
 export default defineConfig({
   test: {
-    include: [
-      "packages/**/test/**/*.test.ts",
-      "apps/**/test/**/*.test.ts",
-      "adapters/**/test/**/*.test.ts",
-    ],
+    include: ["packages/**/test/**/*.test.ts", "apps/**/test/**/*.test.ts"],
     environment: "node",
     testTimeout: isWindows ? 60_000 : 20_000,
     hookTimeout: isWindows ? 60_000 : 20_000,

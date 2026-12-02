@@ -394,9 +394,9 @@ contextMessageMaxChars: z.number().int().min(200).max(4000).default(2000);
 
 ### 文档
 
-- `docs/PLUGIN_DEVELOPMENT.md`：补“上下文协议”章节。
+- `adapters/PLUGIN_DEVELOPMENT.md`：补“上下文协议”章节。
 - `docs/RESEARCH_BOTHOUSE.md`：标注本计划与 bothouse 的对应关系。
-- `docs/DSH_PLUGIN.md`：补 mapping v4 / context API / 三态说明。
+- `adapters/dsh-plugin/DSH_PLUGIN.md`：补 mapping v4 / context API / 三态说明。
 
 ## 8. 测试与验收
 
