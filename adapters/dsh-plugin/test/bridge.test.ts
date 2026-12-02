@@ -2,7 +2,12 @@ import { mkdtempSync, readFileSync, statSync, writeFileSync, chmodSync } from "n
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import type { AgentClientOptions, AgentEvent, AgentTaskView } from "@room/agent-sdk";
+import type {
+  AgentClientOptions,
+  AgentEvent,
+  AgentGroupContext,
+  AgentTaskView,
+} from "@room/agent-sdk";
 import {
   RoomBridge,
   type DshContextLike,
@@ -23,6 +28,8 @@ class FakeClient implements RoomClientLike {
   connectDelayMs = 0;
   sent: { groupId: string; content: string; options?: Record<string, unknown> }[] = [];
   options: AgentClientOptions | undefined;
+  context: AgentGroupContext | undefined;
+  contextCalls: { groupId: string; options?: Record<string, unknown> }[] = [];
   async connect(): Promise<void> {
     if (this.connectDelayMs > 0) {
       await new Promise((resolve) => setTimeout(resolve, this.connectDelayMs));
@@ -52,6 +59,14 @@ class FakeClient implements RoomClientLike {
   }
   confirmAck(): void {
     this.acks.shift()?.resolve();
+  }
+  async getGroupContext(
+    groupId: string,
+    options?: { after?: number; limit?: number; threadId?: string; taskId?: string },
+  ): Promise<AgentGroupContext> {
+    this.contextCalls.push({ groupId, options: options as Record<string, unknown> });
+    if (!this.context) throw new Error("no context configured");
+    return this.context;
   }
   failAck(error = "ack failed"): void {
     this.acks.shift()?.reject(new Error(error));
@@ -245,6 +260,42 @@ describe("DSH plugin bridge", () => {
     });
     expect(harness.prompts[0]?.content[0]?.text).toBe("hello room");
     expect(harness.bridge.deliveryStore.state("evd_1")).toBe("completed");
+    await harness.bridge.stop();
+  });
+
+  it("injects context history for a new mapping and advances the cursor", async () => {
+    const harness = makeHarness([{ groupId: "grp_a", sessionId: "ses_a", label: "Alpha" }]);
+    harness.client.context = {
+      group: { id: "grp_a", title: "Alpha room" },
+      thread: null,
+      task: null,
+      messages: [
+        { seq: 1, id: "msg_1", sender: { id: "usr_1", type: "user", displayName: "Alice" }, content: "hello", createdAt: "2026-01-01T00:00:00.000Z" },
+        { seq: 2, id: "msg_2", sender: { id: "usr_1", type: "user", displayName: "Alice" }, content: "hello room", createdAt: "2026-01-01T00:00:01.000Z" },
+      ],
+      nextCursor: 1,
+      eventCursor: 2,
+      truncated: false,
+      contextMaxChars: 12_000,
+    };
+    await harness.bridge.start();
+    await waitFor(() => harness.client.connected);
+    await harness.deliver(messageEvent());
+    expect(harness.prompts[0]?.content[0]?.text).toContain("new conversation");
+    expect(harness.prompts[0]?.content[0]?.text).toContain("Alice (user): hello");
+    expect(harness.client.contextCalls[0]?.options).toMatchObject({ limit: 30 });
+    expect(harness.bridge.deliveryStore.getMappings()[0]?.lastSeenSeq).toBe(2);
+
+    harness.client.context = {
+      ...harness.client.context,
+      messages: [
+        { seq: 3, id: "msg_3", sender: { id: "usr_1", type: "user", displayName: "Alice" }, content: "next", createdAt: "2026-01-01T00:00:02.000Z" },
+      ],
+    };
+    await harness.deliver(messageEvent({ eventId: "evd_2", context: { messageSeq: 3 } } as Partial<AgentEvent>));
+    expect(harness.prompts[1]?.content[0]?.text).toContain("New messages have arrived");
+    expect(harness.client.contextCalls[1]?.options).toMatchObject({ after: 2, limit: 50 });
+    expect(harness.bridge.deliveryStore.getMappings()[0]?.lastSeenSeq).toBe(3);
     await harness.bridge.stop();
   });
 
@@ -531,7 +582,7 @@ describe("config, keys and delivery store", () => {
     await reloaded.load();
     expect(reloaded.state("evd_1")).toBe("completed");
     expect(reloaded.get("evd_2")?.error).toBe("no mapping");
-    expect(JSON.parse(readFileSync(path, "utf8")).version).toBe(3);
+    expect(JSON.parse(readFileSync(path, "utf8")).version).toBe(4);
     writeFileSync(path, "{bad json");
     await expect(new DeliveryStore(path).load()).rejects.toThrow();
   });

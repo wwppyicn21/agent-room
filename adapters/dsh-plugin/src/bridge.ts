@@ -3,6 +3,7 @@ import {
   AgentClient,
   type AgentClientOptions,
   type AgentEvent,
+  type AgentGroupContext,
   type AgentTaskView,
   type SendMessageOptions,
   type TaskCancelCommand,
@@ -43,6 +44,15 @@ export interface DshContextLike {
   ): (() => void) | void;
 }
 
+interface SessionMapping {
+  groupId: string;
+  sessionId: string;
+  label: string;
+  lastSeenSeq?: number | null;
+  contextEpoch?: number;
+  handoff?: string | null;
+}
+
 export interface RoomClientLike {
   connect(): Promise<unknown>;
   open(): Promise<{ agentId: string }>;
@@ -55,6 +65,10 @@ export interface RoomClientLike {
     timeoutMs?: number,
   ): Promise<void>;
   getTask?(taskId: string): Promise<AgentTaskView>;
+  getGroupContext?(
+    groupId: string,
+    options?: { after?: number; limit?: number; threadId?: string; taskId?: string },
+  ): Promise<AgentGroupContext>;
 }
 
 interface SessionControllerLike {
@@ -115,14 +129,8 @@ export class RoomBridge {
   private readonly deps: BridgeDeps;
   private readonly logger: DshLogger;
   private readonly store: DeliveryStore;
-  private readonly mappings = new Map<
-    string,
-    { groupId: string; sessionId: string; label: string }
-  >();
-  private readonly creatingMappings = new Map<
-    string,
-    Promise<{ groupId: string; sessionId: string; label: string }>
-  >();
+  private readonly mappings = new Map<string, SessionMapping>();
+  private readonly creatingMappings = new Map<string, Promise<SessionMapping>>();
   private readonly validSessions = new Set<string>();
   private readonly pendingBySession = new Map<string, PendingTurn[]>();
   private activeBySession = new Map<string, PendingTurn>();
@@ -180,13 +188,15 @@ export class RoomBridge {
     await this.store.prune({ retentionDays: this.config.deliveryRetentionDays });
     for (const group of this.config.groups) this.mappings.set(group.groupId, group);
     for (const mapping of this.store.getMappings()) {
-      if (!this.mappings.has(mapping.groupId)) {
-        this.mappings.set(mapping.groupId, {
-          groupId: mapping.groupId,
-          sessionId: mapping.sessionId,
-          label: mapping.label,
-        });
-      }
+      const existing = this.mappings.get(mapping.groupId);
+      this.mappings.set(mapping.groupId, {
+        groupId: mapping.groupId,
+        sessionId: mapping.sessionId,
+        label: existing?.label ?? mapping.label,
+        lastSeenSeq: mapping.lastSeenSeq ?? null,
+        contextEpoch: mapping.contextEpoch ?? 0,
+        handoff: mapping.handoff ?? null,
+      });
     }
     if (this.mappings.size === 0) {
       this.logger.warn("agent-room: no group -> session mappings configured; bridging is idle");
@@ -226,13 +236,15 @@ export class RoomBridge {
     this.mappings.clear();
     for (const group of next.groups) this.mappings.set(group.groupId, group);
     for (const mapping of this.store.getMappings()) {
-      if (!this.mappings.has(mapping.groupId)) {
-        this.mappings.set(mapping.groupId, {
-          groupId: mapping.groupId,
-          sessionId: mapping.sessionId,
-          label: mapping.label,
-        });
-      }
+      const existing = this.mappings.get(mapping.groupId);
+      this.mappings.set(mapping.groupId, {
+        groupId: mapping.groupId,
+        sessionId: mapping.sessionId,
+        label: existing?.label ?? mapping.label,
+        lastSeenSeq: mapping.lastSeenSeq ?? null,
+        contextEpoch: mapping.contextEpoch ?? 0,
+        handoff: mapping.handoff ?? null,
+      });
     }
     if (urlChanged && this.client) {
       this.connected = false;
@@ -370,9 +382,7 @@ export class RoomBridge {
    * The first message of a newly joined group creates a Session in the
    * configured default workspace and durably records the binding.
    */
-  private async ensureMapping(
-    groupId: string,
-  ): Promise<{ groupId: string; sessionId: string; label: string } | undefined> {
+  private async ensureMapping(groupId: string): Promise<SessionMapping | undefined> {
     const existing = this.mappings.get(groupId);
     if (existing) return existing;
     if (
@@ -389,9 +399,7 @@ export class RoomBridge {
     return pending;
   }
 
-  private async createMapping(
-    groupId: string,
-  ): Promise<{ groupId: string; sessionId: string; label: string }> {
+  private async createMapping(groupId: string): Promise<SessionMapping> {
     const controller = this.deps.ctx.get("sessionController") as SessionControllerLike | undefined;
     if (!controller?.create) throw new Error("sessionController.create service is unavailable");
     const target = this.config.defaultWorkspaceId
@@ -399,7 +407,14 @@ export class RoomBridge {
       : { cwd: this.config.defaultWorkspace };
     const created = await controller.create(target);
     if (!created?.sessionId) throw new Error("sessionController.create returned no session");
-    const mapping = { groupId, sessionId: created.sessionId, label: "auto" };
+    const mapping: SessionMapping = {
+      groupId,
+      sessionId: created.sessionId,
+      label: "auto",
+      lastSeenSeq: null,
+      contextEpoch: 0,
+      handoff: null,
+    };
     this.mappings.set(groupId, mapping);
     await this.store.recordMapping({
       ...mapping,
@@ -418,6 +433,47 @@ export class RoomBridge {
     const query = this.deps.ctx.get("sessionQuery") as SessionQueryLike | undefined;
     if (!query) throw new Error("sessionQuery service is unavailable");
     return query.readSession(sessionId);
+  }
+
+  private async buildContextPrompt(
+    event: AgentEvent,
+    mapping: SessionMapping,
+  ): Promise<{ text: string; nextSeq: number | null }> {
+    const fallback = renderPrompt(event);
+    const client = this.client;
+    if (!client?.getGroupContext) return { text: fallback, nextSeq: null };
+    const eventSeq =
+      typeof event.context?.messageSeq === "number"
+        ? event.context.messageSeq
+        : typeof event.payload.seq === "number" && Number.isInteger(event.payload.seq)
+          ? (event.payload.seq as number)
+          : null;
+    const isNew = mapping.lastSeenSeq === null || mapping.lastSeenSeq === undefined;
+    try {
+      const context = await client.getGroupContext(mapping.groupId, {
+        after: isNew ? undefined : (mapping.lastSeenSeq as number),
+        limit: isNew ? 30 : 50,
+        threadId: event.threadId ?? undefined,
+        taskId: event.taskId ?? undefined,
+      });
+      if (!context.messages.length) return { text: fallback, nextSeq: eventSeq };
+      const state = mapping.handoff ? "recovered" : isNew ? "new" : "existing";
+      const text = renderContextPrompt({
+        state,
+        agentName: mapping.label,
+        groupTitle: context.group.title,
+        messages: context.messages,
+        handoff: mapping.handoff,
+      });
+      const lastSeq = context.messages.at(-1)?.seq ?? null;
+      const nextSeq = Math.max(eventSeq ?? 0, lastSeq ?? 0) || null;
+      return { text, nextSeq };
+    } catch (error) {
+      this.logger.warn(
+        `agent-room: cannot read context for group ${mapping.groupId}: ${errorText(error)}`,
+      );
+      return { text: fallback, nextSeq: eventSeq };
+    }
   }
 
   private async handleDelivery(
@@ -567,7 +623,8 @@ export class RoomBridge {
     if (taskId) this.taskSessions.set(taskId, mapping.sessionId);
     const replyToMessageId =
       typeof event.payload.messageId === "string" ? event.payload.messageId : null;
-    const promptText = renderPrompt(event);
+    const prompt = await this.buildContextPrompt(event, mapping);
+    const promptText = prompt.text;
     const now = new Date().toISOString();
     const pending: PendingTurnRecord = {
       eventId: event.eventId,
@@ -606,6 +663,20 @@ export class RoomBridge {
       const current = this.store.getTurn(event.eventId);
       if (!current || !isTerminalTurnState(current.state)) {
         await this.store.updateTurn(event.eventId, { state: "awaiting_response" });
+      }
+      if (prompt.nextSeq !== null) {
+        mapping.lastSeenSeq = prompt.nextSeq;
+        const updated = await this.store.updateMapping(mapping.groupId, {
+          lastSeenSeq: prompt.nextSeq,
+          handoff: null,
+        });
+        if (!updated) {
+          await this.store.recordMapping({
+            ...mapping,
+            lastSeenSeq: prompt.nextSeq,
+            createdAt: new Date().toISOString(),
+          });
+        }
       }
       await this.store.markCompleted(event.eventId);
     } catch (error) {
@@ -1012,6 +1083,52 @@ function lastAssistantText(events: readonly SnapshotEvent[], turn: number): stri
     if (candidate) text = candidate;
   }
   return text;
+}
+
+const CONTEXT_PROMPT_MAX_CHARS = 12_000;
+
+export interface ContextPromptInput {
+  state: "new" | "existing" | "recovered";
+  agentName: string;
+  groupTitle: string;
+  messages: readonly {
+    seq: number;
+    sender: { displayName: string; type: string };
+    content: string;
+  }[];
+  handoff?: string | null;
+  maxChars?: number;
+}
+
+export function renderContextPrompt(input: ContextPromptInput): string {
+  const maxChars = input.maxChars ?? CONTEXT_PROMPT_MAX_CHARS;
+  const intro =
+    input.state === "new"
+      ? `You are "${input.agentName}", an agent in the Agent Room group "${input.groupTitle}". This is a new conversation. Use the recent history below to understand the scene and who is speaking.`
+      : input.state === "recovered"
+        ? `You are "${input.agentName}", an agent in the Agent Room group "${input.groupTitle}". Your previous working session for this group is no longer available. Continue from the handoff note and recent history below.${input.handoff ? `\nHandoff: ${input.handoff}` : ""}`
+        : `You are "${input.agentName}", an agent in the Agent Room group "${input.groupTitle}". New messages have arrived since your last reply; only the new messages are included below.`;
+  const selected = [...input.messages];
+  const format = (): string => {
+    const lines = selected.map(
+      (message) =>
+        `[seq ${message.seq}] ${message.sender.displayName} (${message.sender.type}): ${message.content}`,
+    );
+    const latest = selected.at(-1);
+    return [
+      intro,
+      "",
+      input.state === "existing" ? "New messages:" : "Recent messages:",
+      ...lines,
+      "",
+      latest
+        ? `Reply to the latest message from ${latest.sender.displayName} (seq ${latest.seq}).`
+        : "",
+    ].join("\n");
+  };
+  while (selected.length > 1 && format().length > maxChars) selected.shift();
+  const text = format().trim();
+  return text.length > maxChars ? `${text.slice(0, maxChars - 1)}…` : text;
 }
 
 function renderPrompt(event: AgentEvent): string {

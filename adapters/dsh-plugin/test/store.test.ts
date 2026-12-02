@@ -121,6 +121,27 @@ describe("DeliveryStore concurrency and retention", () => {
     expect(reloaded.getTurn("shared")?.state).toBe("awaiting_response");
   });
 
+  it("persists the mapping context cursor across reloads", async () => {
+    const path = join(temp(), "deliveries.json");
+    const store = new DeliveryStore(path);
+    await store.load();
+    await store.recordMapping({
+      groupId: "grp_1",
+      sessionId: "session-1",
+      label: "auto",
+      createdAt: new Date().toISOString(),
+      lastSeenSeq: null,
+      contextEpoch: 0,
+    });
+    await store.updateMapping("grp_1", { lastSeenSeq: 42, handoff: "moved" });
+    await store.flush();
+    const reloaded = new DeliveryStore(path);
+    await reloaded.load();
+    expect(reloaded.getMappings()).toEqual([
+      expect.objectContaining({ groupId: "grp_1", lastSeenSeq: 42, handoff: "moved" }),
+    ]);
+  });
+
   it("migrates version 1 files to version 2 on the next write", async () => {
     const path = join(temp(), "deliveries.json");
     writeFileSync(

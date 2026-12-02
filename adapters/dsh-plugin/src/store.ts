@@ -46,16 +46,29 @@ interface StoreFileV2 {
   turns: Record<string, PendingTurnRecord>;
 }
 
-/** Durable auto-created Group -> Session mapping. */
+/** Durable Group -> Session mapping plus the prompt context cursor. */
 export interface MappingRecord {
   groupId: string;
   sessionId: string;
   label: string;
   createdAt: string;
+  /** Highest Room message seq already included in a prompt for this mapping. */
+  lastSeenSeq?: number | null;
+  /** Incremented whenever the bound Session is replaced. */
+  contextEpoch?: number;
+  /** Optional handoff note after the previous Session became unavailable. */
+  handoff?: string | null;
 }
 
 interface StoreFileV3 {
   version: 3;
+  deliveries: Record<string, DeliveryRecord>;
+  turns: Record<string, PendingTurnRecord>;
+  mappings: Record<string, MappingRecord>;
+}
+
+interface StoreFileV4 {
+  version: 4;
   deliveries: Record<string, DeliveryRecord>;
   turns: Record<string, PendingTurnRecord>;
   mappings: Record<string, MappingRecord>;
@@ -95,8 +108,8 @@ export class DeliveryStore {
     await this.removeStaleTempFiles();
     try {
       const raw = await readFile(this.filePath, "utf8");
-      const parsed = JSON.parse(raw) as StoreFileV1 | StoreFileV2 | StoreFileV3;
-      if (parsed.version !== 1 && parsed.version !== 2 && parsed.version !== 3) {
+      const parsed = JSON.parse(raw) as StoreFileV1 | StoreFileV2 | StoreFileV3 | StoreFileV4;
+      if (parsed.version !== 1 && parsed.version !== 2 && parsed.version !== 3 && parsed.version !== 4) {
         throw new Error("unsupported delivery store format");
       }
       if (typeof parsed.deliveries !== "object" || !parsed.deliveries) {
@@ -108,7 +121,7 @@ export class DeliveryStore {
         }
         this.deliveries.set(eventId, record);
       }
-      if (parsed.version === 2 || parsed.version === 3) {
+      if (parsed.version === 2 || parsed.version === 3 || parsed.version === 4) {
         if (typeof parsed.turns !== "object" || !parsed.turns) {
           throw new Error("unsupported delivery store turn map");
         }
@@ -117,7 +130,7 @@ export class DeliveryStore {
           this.turns.set(eventId, turn);
         }
       }
-      if (parsed.version === 3) {
+      if (parsed.version === 3 || parsed.version === 4) {
         if (typeof parsed.mappings !== "object" || !parsed.mappings) {
           throw new Error("unsupported delivery store mapping map");
         }
@@ -177,6 +190,16 @@ export class DeliveryStore {
   async removeMapping(groupId: string): Promise<void> {
     this.assertLoaded();
     if (this.mappings.delete(groupId)) await this.commit();
+  }
+
+  async updateMapping(groupId: string, patch: Partial<MappingRecord>): Promise<MappingRecord | undefined> {
+    this.assertLoaded();
+    const current = this.mappings.get(groupId);
+    if (!current) return undefined;
+    const next = { ...current, ...patch, groupId: current.groupId };
+    this.mappings.set(groupId, next);
+    await this.commit();
+    return next;
   }
 
   listTurns(states?: readonly TurnState[]): PendingTurnRecord[] {
@@ -312,8 +335,8 @@ export class DeliveryStore {
 
   private async persist(): Promise<void> {
     await mkdir(dirname(this.filePath), { recursive: true, mode: 0o700 });
-    const payload: StoreFileV3 = {
-      version: 3,
+    const payload: StoreFileV4 = {
+      version: 4,
       deliveries: Object.fromEntries(
         [...this.deliveries.entries()].sort(([a], [b]) => a.localeCompare(b)),
       ),

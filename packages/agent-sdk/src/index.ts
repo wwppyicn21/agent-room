@@ -101,6 +101,30 @@ export interface AgentTaskView {
   workspace: Record<string, unknown> | null;
 }
 
+export interface AgentContextMessage {
+  seq: number;
+  id: string;
+  sender: { id: string; type: "user" | "agent" | "system"; displayName: string };
+  content: string;
+  createdAt: string;
+}
+
+export interface AgentGroupContext {
+  group: { id: string; title: string };
+  thread: { id: string; title: string; status: string } | null;
+  task: {
+    id: string;
+    title: string;
+    status: string;
+    assignedAgentId: string | null;
+  } | null;
+  messages: AgentContextMessage[];
+  nextCursor: number | null;
+  eventCursor: number;
+  truncated: boolean;
+  contextMaxChars: number;
+}
+
 export function publicKeyFingerprint(publicKey: KeyObject): string {
   return fingerprintOfPublicKeyDer(publicKey.export({ type: "spki", format: "der" }) as Buffer);
 }
@@ -267,6 +291,22 @@ export class AgentClient {
     return (await this.getJson(
       `/api/v1/agent/tasks/${encodeURIComponent(taskId)}`,
     )) as unknown as AgentTaskView;
+  }
+
+  /** Bounded group/thread history used to build an agent prompt. */
+  async getGroupContext(
+    groupId: string,
+    options: { after?: number; limit?: number; threadId?: string; taskId?: string } = {},
+  ): Promise<AgentGroupContext> {
+    const params = new URLSearchParams();
+    if (options.after !== undefined) params.set("after", String(options.after));
+    if (options.limit !== undefined) params.set("limit", String(options.limit));
+    if (options.threadId) params.set("threadId", options.threadId);
+    if (options.taskId) params.set("taskId", options.taskId);
+    const suffix = params.size > 0 ? `?${params.toString()}` : "";
+    return (await this.getJson(
+      `/api/v1/agent/groups/${encodeURIComponent(groupId)}/context${suffix}`,
+    )) as unknown as AgentGroupContext;
   }
 
   /** Thread history for a task this Agent is assigned to. */

@@ -78,6 +78,8 @@ Room URL 变化时自动重连）。其余字段仍通过 profile patch / 配置
 Room event.deliver (message.created)
   -> delivery 状态持久化 (pending/processing/completed/failed)
   -> group -> session 映射
+  -> GET /api/v1/agent/groups/<groupId>/context（新映射取最近历史，已有映射只取增量）
+  -> 构建带场景/发送者/最近消息的 Prompt
   -> sessionController.prompt({requestId: room-<eventId>, mode: queue})
   -> DSH turn
   -> assistant/message 的 text blocks
@@ -89,12 +91,13 @@ Room event.deliver (message.created)
 - 文本为 `[skip]` 或空时不发公开回复；
 - Thread 消息回复到同一 Thread，并 `replyToMessageId` 指向来源消息；
 - 回复使用 `clientMessageId = plugin-reply-<eventId>`，Room 侧幂等；
-- `task.cancel` 控制指令会调用 `sessionController.cancel({sessionId})`，并清除待回复 turn。
+- `task.cancel` 控制指令会调用 `sessionController.cancel({sessionId})`，并清除待回复 turn；
+- Prompt 上下文由服务端 `/agent/groups/:groupId/context` 提供：新映射带最近历史，已有映射只带 `lastSeenSeq` 之后的增量；超出 `contextMaxChars`（12k）时从最旧消息开始裁剪。
 
 ## 4. Delivery 幂等、PendingTurn 与恢复
 
-状态持久化在 `dataDir/deliveries.json`（StoreFile v2：`deliveries` + `turns`；所有写经
-Promise queue 串行化，唯一临时文件 + 原子 rename，`0600`；启动时清理残留 tmp）：
+状态持久化在 `dataDir/deliveries.json`（StoreFile v4：`deliveries` + `turns` + `mappings`；
+所有写经 Promise queue 串行化，唯一临时文件 + 原子 rename，`0600`；启动时清理残留 tmp）：
 
 - Delivery 状态：`pending` / `processing` / `completed` / `failed`；`completed` 重复投递
   直接 ack，不重复 Prompt；
@@ -111,6 +114,8 @@ Promise queue 串行化，唯一临时文件 + 原子 rename，`0600`；启动�
   `user/message.data.source.rpcId === requestId` 判断 Prompt 是否已进入 Session；已结束
   则直接提取 assistant 文本写回（同 clientMessageId），未结束则恢复 waiter，尚未进入
   且 state=prompting 时用同一 requestId 重试；
+- 映射游标：`mappings` 记录 `lastSeenSeq` / `contextEpoch` / `handoff`；新映射首次 Prompt
+  使用最近历史，成功后推进 `lastSeenSeq`；已有映射只补增量，避免重复注入；
 - 保留期：`deliveryRetentionDays`（默认 30）只清理已终态记录；`pending` / `processing` /
   `awaiting_response` 永不清理；加载时执行清理；prune 只要删除了任意 delivery 或 turn 就
   必须原子提交（即使同一 eventId 的 turn 因未终态而保留），删除与保留在同一次写入中生效。
