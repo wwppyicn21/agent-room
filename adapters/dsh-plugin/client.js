@@ -68,6 +68,12 @@ window.__ModuleLoader__.load({
       workspacePathHint: "Selected workspace path:",
       autoMap: "Create a session automatically for a new group",
       emptyAuto: "No manual mapping. Auto-created mappings appear in Runtime status above.",
+      panelLabel: "Agent Room",
+      panelTitle: "Agent Room bridge",
+      panelSubtitle: "Read-only view of the DSH plugin: connection, mappings and delivery health.",
+      refresh: "Refresh",
+      panelLoadFailed: "Could not load the plugin state.",
+
       runtime: "Runtime status",
       runtimeHint:
         "Read-only live view from the plugin. Refreshes every 5 seconds; mappings are persisted in deliveries.json.",
@@ -131,6 +137,12 @@ window.__ModuleLoader__.load({
       workspacePathHint: "所选工作区路径：",
       autoMap: "新群组首次收到消息时自动创建会话",
       emptyAuto: "没有手动映射。自动创建的映射显示在上方运行状态中。",
+      panelLabel: "Agent Room",
+      panelTitle: "Agent Room 桥接",
+      panelSubtitle: "DSH 插件的只读视图：连接、映射与投递健康状况。",
+      refresh: "刷新",
+      panelLoadFailed: "读取插件状态失败。",
+
       runtime: "运行状态",
       runtimeHint: "插件提供的只读实时状态，每 5 秒刷新；映射持久化在 deliveries.json。",
       runtimeUnavailable: "暂时读取不到运行状态。",
@@ -664,6 +676,135 @@ window.__ModuleLoader__.load({
       );
     }
 
+    function AgentRoomPage(props) {
+      const t = props && props.t ? props.t : (key) => key;
+      const [state, setState] = React.useState(null);
+      const [error, setError] = React.useState("");
+      const [loading, setLoading] = React.useState(true);
+      const load = React.useCallback(async () => {
+        try {
+          const endpoint = new URL("agent-room/api/state", document.baseURI);
+          const response = await fetch(endpoint.toString(), {
+            credentials: "same-origin",
+            cache: "no-store",
+          });
+          if (!response.ok) throw new Error(`HTTP ${response.status}`);
+          const payload = await response.json();
+          setState(payload && payload.state ? payload.state : null);
+          setError("");
+        } catch (cause) {
+          setError(cause && cause.message ? String(cause.message) : t("panelLoadFailed"));
+        } finally {
+          setLoading(false);
+        }
+      }, [t]);
+      React.useEffect(() => {
+        void load();
+        const timer = window.setInterval(() => void load(), 5000);
+        return () => window.clearInterval(timer);
+      }, [load]);
+      const card = {
+        border: "1px solid color-mix(in srgb, currentColor 14%, transparent)",
+        borderRadius: 10,
+        padding: "14px 16px",
+        marginBottom: 14,
+      };
+      const cell = { padding: "6px 8px", borderBottom: "1px solid color-mix(in srgb, currentColor 10%, transparent)", fontFamily: "monospace", fontSize: 12 };
+      return h(
+        "div",
+        { style: { maxWidth: 1080, padding: "8px 10px 28px" } },
+        h("h1", { style: { margin: "0 0 4px", fontSize: 22 } }, t("panelTitle")),
+        h("p", { style: { margin: "0 0 18px", opacity: 0.7, lineHeight: 1.5 } }, t("panelSubtitle")),
+        h(
+          "div",
+          { style: { display: "flex", gap: 10, alignItems: "center", marginBottom: 14 } },
+          h(
+            "button",
+            {
+              type: "button",
+              onClick: () => void load(),
+              style: {
+                padding: "7px 14px", borderRadius: 6, border: "1px solid color-mix(in srgb, currentColor 22%, transparent)",
+                background: "transparent", color: "inherit", cursor: "pointer", fontSize: 13,
+              },
+            },
+            t("refresh"),
+          ),
+          error ? h("span", { style: { color: "var(--dsw-alias-text-danger, #e06c75)", fontSize: 12 } }, `${t("panelLoadFailed")} (${error})`) : null,
+        ),
+        loading && !state
+          ? h("p", { style: { opacity: 0.62 } }, t("loading"))
+          : state
+            ? h(
+                React.Fragment,
+                null,
+                h(
+                  "section",
+                  { style: card },
+                  h("div", { style: { fontSize: 13, marginBottom: 6 } }, `${state.connected ? t("connected") : t("disconnected")} · ${t("agentId")}: ${state.agentId || "—"}`),
+                  h("div", { style: { fontSize: 13, marginBottom: 6 } }, `${state.roomBaseUrl}`),
+                  h("div", { style: { fontSize: 12, opacity: 0.7 } }, `${t("deliveryCounts")}: pending ${state.deliveries.pending} · processing ${state.deliveries.processing} · completed ${state.deliveries.completed} · failed ${state.deliveries.failed}`),
+                  state.lastError ? h("div", { style: { fontSize: 12, marginTop: 8, opacity: 0.8 } }, `last error: ${state.lastError}`) : null,
+                ),
+                h(
+                  "section",
+                  { style: card },
+                  h("h2", { style: { margin: "0 0 10px", fontSize: 15 } }, t("mappings")),
+                  state.mappings.length === 0
+                    ? h("p", { style: { margin: 0, opacity: 0.62 } }, t("noMappingsRuntime"))
+                    : h(
+                        "div",
+                        { style: { overflowX: "auto" } },
+                        h(
+                          "table",
+                          { style: { width: "100%", borderCollapse: "collapse" } },
+                          h("thead", null, h("tr", null,
+                            h("th", { style: { ...cell, textAlign: "left", opacity: 0.7 } }, t("groupId")),
+                            h("th", { style: { ...cell, textAlign: "left", opacity: 0.7 } }, t("sessionId")),
+                            h("th", { style: { ...cell, textAlign: "left", opacity: 0.7 } }, t("label")),
+                            h("th", { style: { ...cell, textAlign: "left", opacity: 0.7 } }, t("lastSeq")),
+                            h("th", { style: { ...cell, textAlign: "left", opacity: 0.7 } }, t("contextEpoch")),
+                            h("th", { style: { ...cell, textAlign: "left", opacity: 0.7 } }, t("mappingState")),
+                          )),
+                          h("tbody", null, state.mappings.map((mapping) =>
+                            h("tr", { key: mapping.groupId },
+                              h("td", { style: cell }, mapping.groupId),
+                              h("td", { style: cell }, mapping.sessionId),
+                              h("td", { style: cell }, mapping.label || "—"),
+                              h("td", { style: cell }, mapping.lastSeenSeq === null ? "—" : String(mapping.lastSeenSeq)),
+                              h("td", { style: cell }, String(mapping.contextEpoch)),
+                              h("td", { style: cell }, mapping.stale ? t("stateStale") : t("stateActive")),
+                            ),
+                          )),
+                        ),
+                      ),
+                ),
+              )
+            : null,
+      );
+    }
+
+    function PanelIcon({ size }) {
+      return h(
+        "div",
+        {
+          style: {
+            width: size || 18,
+            height: size || 18,
+            borderRadius: 6,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            fontSize: 10,
+            fontWeight: 700,
+            background: "linear-gradient(135deg, #5cc8c0, #8a7cf0)",
+            color: "#0b1020",
+          },
+        },
+        "AR",
+      );
+    }
+
     function DetailSection(props) {
       const name = props?.subject?.pkg?.name;
       if (name !== "@room/dsh-plugin") return null;
@@ -674,6 +815,30 @@ window.__ModuleLoader__.load({
       inject: ["slots", "locale", "configForms", "workspaces"],
       apply(ctx) {
         ctx.effect(() => ctx.locale.register(NS, { en, zh }), "agent-room settings locale");
+        const t = ctx.locale.bind(NS);
+        const disposeSidebar = ctx.slots.inject("sidebar.panellist", () =>
+          ctx.slots.register(
+            {
+              name: "sidebar.panellist",
+              id: "agent-room",
+              order: 6,
+              locale: NS,
+              label: () => t("panelLabel"),
+            },
+            PanelIcon,
+          ),
+        );
+        const disposeMain = ctx.slots.inject("main", () =>
+          ctx.slots.register(
+            {
+              name: "main",
+              key: "agent-room",
+              locale: NS,
+              inject: () => ({ t }),
+            },
+            AgentRoomPage,
+          ),
+        );
         ctx.effect(() => {
           let cancelled = false;
           let disposeSection;
@@ -717,6 +882,8 @@ window.__ModuleLoader__.load({
           return () => {
             cancelled = true;
             disposeSection?.();
+            disposeMain?.();
+            disposeSidebar?.();
           };
         }, "agent-room plugin detail settings");
       },

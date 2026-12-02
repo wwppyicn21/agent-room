@@ -1219,6 +1219,7 @@ M6 卸载/更新验收、M7、M9。
 - Host：`RoomBridge.snapshot()` 输出连接状态、Agent ID、公钥指纹、Delivery 计数与每个映射的
   `lastSeenSeq`/`contextEpoch`/`handoff`/`stale`；`src/httpApi.ts` 提供 `GET /agent-room/api/state`；
   `apply()` 在 `webServer` 服务存在时注册 `/agent-room` 前缀路由。
-- Client：插件详情页新增 **Runtime status** 卡片，每 5 秒刷新；无手动映射但存在自动映射时给出区分提示。
+- Client：插件详情页新增 **Runtime status** 卡片，每 5 秒刷新；无手动映射但存在自动映射时给出区分提示；
+  另注册侧边栏 **Agent Room** 入口（`sidebar.panellist` + `main` slots），提供独立的状态/映射页面。
 - 接口只读、`cache-control: no-store`；不含私钥、Session 内容或消息正文。对外暴露 DSH 时仍需反向代理/Access 认证。
 - 测试：`http-api.test.ts` 2 例；插件 6 files / 63 tests；无数据库迁移。

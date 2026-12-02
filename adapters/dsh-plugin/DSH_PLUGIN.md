@@ -76,9 +76,13 @@ GET /agent-room/api/state
 `groupId`、`sessionId`、`lastSeenSeq`、`contextEpoch`、`handoff` 与 `stale`（handoff 待处理）。
 它只返回非敏感状态，不包含私钥、Session 内容或 Room 消息正文；页面每 5 秒刷新一次。
 
+同一个 Client half 还注册了侧边栏入口 **Agent Room**（`sidebar.panellist` + `main` slots），
+打开后是独立页面：连接状态、Delivery 计数、映射表（Group / Session / Last seq / Epoch / State）。
+页面同样每 5 秒从 `/agent-room/api/state` 刷新，不经过配置文档。
+
 这个模式参考了 bothouse 的 DSH 插件：Host 用 `ctx.webServer.register({kind:'prefix'})`
-提供同源 HTTP 接口，Client half 用普通 `fetch` 读取，不经过 config 文档，也不把运行时状态
-塞进配置。Host 接口只注册在 DSH web 的同源路径下，对外暴露 DSH 时必须由反向代理/Access
+提供同源 HTTP 接口，Client half 用 slots 注册 sidebar/main 页面并直接 `fetch`，不把运行时
+状态塞进配置。Host 接口只注册在 DSH web 的同源路径下，对外暴露 DSH 时必须由反向代理/Access
 先做认证。
 
 ## 2. 身份与私钥
