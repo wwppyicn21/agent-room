@@ -25,6 +25,7 @@ import {
   postMessage,
 } from "../modules/messages.js";
 import { listGroupAgents } from "../modules/agents.js";
+import { getAgentGroupContext } from "../modules/groupContext.js";
 import { closeThread, createThread, getThreadDetail, listThreads } from "../modules/threads.js";
 import {
   assignTask,
@@ -671,6 +672,25 @@ export function registerRoomRoutes(app: FastifyInstance, deps: RoomRouteDependen
     const agentId = agentOf(ctx, request);
     const { limit } = query<{ limit?: string }>(request);
     return { groups: listGroupsForAgent(ctx, { agentId, limit: limitOf(limit, 50) }) };
+  });
+
+  app.get("/api/v1/agent/groups/:groupId/context", async (request) => {
+    const agentId = agentOf(ctx, request);
+    const { groupId } = params<{ groupId: string }>(request);
+    const { after, limit, threadId, taskId } = query<{
+      after?: string;
+      limit?: string;
+      threadId?: string;
+      taskId?: string;
+    }>(request);
+    return getAgentGroupContext(ctx, {
+      agentId,
+      groupId,
+      after: intParam(after, "after"),
+      limit: limitOf(limit, 30),
+      threadId: threadId ?? null,
+      taskId: taskId ?? null,
+    });
   });
 
   app.get("/api/v1/agent/groups/:groupId/messages", async (request) => {

@@ -352,6 +352,11 @@ describe("agent websocket deliveries", () => {
     postMessage(room.ctx, { groupId, actor: { type: "user", id: owner }, content: "first" });
     const delivery = await frames.nextOf("event.deliver");
     expect((delivery.event as Record<string, unknown>).eventType).toBe("message.created");
+    expect((delivery.event as Record<string, unknown>).context).toMatchObject({
+      group: { id: groupId, title: "group" },
+      sender: { id: owner, type: "user", displayName: "owner" },
+      messageSeq: 1,
+    });
     const deliveryId = delivery.deliveryId as string;
 
     // Close without acking: the delivery must stay recoverable.

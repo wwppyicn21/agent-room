@@ -1188,3 +1188,12 @@ M6 卸载/更新验收、M7、M9。
 同源冒烟：`/`、SPA 路由返回 HTML，`/api/v1/auth-info` 返回 JSON，坏 `WEB_ROOT` 启动即失败。
 
 未完成：M6 卸载/更新实机验收；插件设置页下拉框的最终视觉确认；CI Linux 全量结果。
+
+## P0 上下文协议（服务端，2026-12-02）
+
+- `packages/protocol/src/agent.ts`：`event.deliver.event.context` 可选摘要 `{group,sender,thread?,task?,messageSeq}`；SDK `AgentEvent.context` 同步。
+- `apps/server/src/modules/groupContext.ts`：`getAgentGroupContext()`（成员校验、最近/增量分页、Thread/Task 元数据、发送者显示名、`eventCursor`、`truncated`、`contextMaxChars`）与 `buildDeliveryContext()`（投递摘要）。
+- `apps/server/src/routes/room.ts`：`GET /api/v1/agent/groups/:groupId/context`（`after`/`limit`/`threadId`/`taskId`）。
+- `apps/server/src/routes/agent.ts`：在 `event.deliver` 中组装 context（message.created 的 `messageSeq` 来自 payload.seq）。
+- 测试：`apps/server/test/http-room.test.ts` 新增 2 例（最近页/增量/发送者、Thread 上下文/非成员 403）；`agent-auth.test.ts` 断言投递 context；49 files / 332 tests。
+- 边界：只做服务端 P0；插件 Store v4、三态 PromptBuilder、预算裁剪与 `event.fail` 尚未实现；未新增数据库迁移。

@@ -2,7 +2,7 @@
 
 > 参考实现：`H:\dsh\workspace\agent-room\bothouse-main`（下称 bothouse）
 > 目标：让 DSH/Codex 等本地 agent 在收到 Room 消息时，知道“我在哪个房间、谁在说话、之前发生了什么”；新会话有完整开场，老会话只补增量，失忆会话有 handoff。
-> 本文是计划，不包含代码实现。
+> 本文是计划。2026-12-02 已实现服务端 P0：`event.deliver.context` + `/agent/groups/:groupId/context`；插件侧三态/预算尚未实现。
 
 ## 0. 结论
 

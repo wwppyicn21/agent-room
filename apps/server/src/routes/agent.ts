@@ -33,6 +33,7 @@ import {
   listAgentCommands,
   markCommandDelivered,
 } from "../modules/agentCommands.js";
+import { buildDeliveryContext } from "../modules/groupContext.js";
 import { DomainError, UnauthorizedError, ValidationError } from "../modules/errors.js";
 
 /** Refuse oversized Agent frames instead of buffering unbounded JSON. */
@@ -255,6 +256,26 @@ export function registerAgentRoutes(app: FastifyInstance, deps: AgentRouteDepend
         } catch {
           payload = {};
         }
+        const messageSeq =
+          typeof payload.seq === "number" && Number.isInteger(payload.seq) ? payload.seq : null;
+        const senderType =
+          typeof payload.senderType === "string" ? payload.senderType : event.actorType;
+        const senderId = typeof payload.senderId === "string" ? payload.senderId : event.actorId;
+        let context: ReturnType<typeof buildDeliveryContext>;
+        try {
+          context = event.groupId
+            ? buildDeliveryContext(ctx, {
+                groupId: event.groupId,
+                senderType,
+                senderId,
+                threadId: event.threadId,
+                taskId: event.taskId,
+                messageSeq,
+              })
+            : undefined;
+        } catch {
+          context = undefined;
+        }
         send(socket, {
           type: "event.deliver",
           protocolVersion: AGENT_PROTOCOL_VERSION,
@@ -269,6 +290,7 @@ export function registerAgentRoutes(app: FastifyInstance, deps: AgentRouteDepend
             threadId: event.threadId,
             taskId: event.taskId,
             payload,
+            context,
           },
         });
       }

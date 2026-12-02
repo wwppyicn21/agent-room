@@ -742,4 +742,102 @@ describe("M5 review fix 3 REST revocation", () => {
     });
     expect(response.statusCode).toBe(200);
   });
+
+  it("serves a bounded group context with sender names and cursors", async () => {
+    const { app, ctx, owner } = await setup();
+    const groupId = createGroup(ctx, { name: "context", createdByUserId: owner }).id;
+    const agentId = registerAgent(ctx, {
+      displayName: "context-agent",
+      runtime: "test",
+      actorUserId: owner,
+    }).id;
+    addMember(ctx, { groupId, actorUserId: owner, memberType: "agent", memberId: agentId });
+    for (const content of ["one", "two", "three"]) {
+      await app.inject({
+        method: "POST",
+        url: `/api/v1/groups/${groupId}/messages`,
+        headers: { "x-dev-user-id": owner },
+        payload: { content },
+      });
+    }
+    const token = agentToken(ctx, agentId);
+    const latest = await app.inject({
+      method: "GET",
+      url: `/api/v1/agent/groups/${groupId}/context?limit=2`,
+      headers: { authorization: `Bearer ${token}` },
+    });
+    expect(latest.statusCode).toBe(200);
+    const body = latest.json();
+    expect(body.group).toMatchObject({ id: groupId, title: "context" });
+    expect(body.messages.map((message: { seq: number }) => message.seq)).toEqual([2, 3]);
+    expect(body.messages[0].sender).toMatchObject({ type: "user", displayName: "owner" });
+    expect(body.nextCursor).toBe(2);
+    expect(body.truncated).toBe(true);
+    expect(body.eventCursor).toBeGreaterThanOrEqual(3);
+    expect(body.contextMaxChars).toBe(12000);
+
+    const after = await app.inject({
+      method: "GET",
+      url: `/api/v1/agent/groups/${groupId}/context?after=1`,
+      headers: { authorization: `Bearer ${token}` },
+    });
+    expect(after.statusCode).toBe(200);
+    expect(after.json().messages.map((message: { seq: number }) => message.seq)).toEqual([2, 3]);
+    expect(after.json().truncated).toBe(false);
+  });
+
+  it("serves thread context only to members of the thread group", async () => {
+    const { app, ctx, owner } = await setup();
+    const groupId = createGroup(ctx, { name: "thread-context", createdByUserId: owner }).id;
+    const agentId = registerAgent(ctx, {
+      displayName: "thread-agent",
+      runtime: "test",
+      actorUserId: owner,
+    }).id;
+    addMember(ctx, { groupId, actorUserId: owner, memberType: "agent", memberId: agentId });
+    const source = await app.inject({
+      method: "POST",
+      url: `/api/v1/groups/${groupId}/messages`,
+      headers: { "x-dev-user-id": owner },
+      payload: { content: "source" },
+    });
+    const messageId = source.json().message.id;
+    const thread = await app.inject({
+      method: "POST",
+      url: `/api/v1/groups/${groupId}/threads`,
+      headers: { "x-dev-user-id": owner },
+      payload: { sourceMessageId: messageId, title: "context thread" },
+    });
+    const threadId = thread.json().thread.id;
+    await app.inject({
+      method: "POST",
+      url: `/api/v1/threads/${threadId}/messages`,
+      headers: { "x-dev-user-id": owner },
+      payload: { content: "inside" },
+    });
+    const token = agentToken(ctx, agentId);
+    const context = await app.inject({
+      method: "GET",
+      url: `/api/v1/agent/groups/${groupId}/context?threadId=${threadId}`,
+      headers: { authorization: `Bearer ${token}` },
+    });
+    expect(context.statusCode).toBe(200);
+    expect(context.json().thread).toMatchObject({ id: threadId, title: "context thread" });
+    expect(context.json().messages.map((message: { content: string }) => message.content)).toEqual([
+      "inside",
+    ]);
+
+    const outsiderId = registerAgent(ctx, {
+      displayName: "outsider",
+      runtime: "test",
+      actorUserId: owner,
+    }).id;
+    const outsiderToken = agentToken(ctx, outsiderId);
+    const denied = await app.inject({
+      method: "GET",
+      url: `/api/v1/agent/groups/${groupId}/context?threadId=${threadId}`,
+      headers: { authorization: `Bearer ${outsiderToken}` },
+    });
+    expect(denied.statusCode).toBe(403);
+  });
 });

@@ -3,6 +3,7 @@ import {
   AGENT_PROTOCOL_VERSION,
   buildAgentChallengeString,
   fingerprintOfPublicKeyDer,
+  type AgentDeliveryContext,
 } from "@room/protocol";
 
 /** Minimal WebSocket surface the SDK needs; tests inject a fake implementation. */
@@ -24,6 +25,7 @@ export interface AgentEvent {
   threadId: string | null;
   taskId: string | null;
   payload: Record<string, unknown>;
+  context?: AgentDeliveryContext;
 }
 
 export interface AgentSessionInfo {

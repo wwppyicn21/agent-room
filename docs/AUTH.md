@@ -233,3 +233,13 @@ Codex / 第三方 Plugin 除 WebSocket 外，也可用同一 Agent Bearer 会话
 - Skill 按 Group 隔离；同 Group 内名称大小写不敏感唯一；标签最多 10 个，统一小写并去除 `#`。
 - 分配对象必须是该 Group 的 Agent 成员；删除 Skill 会级联删除 `agent_skills`。
 - 审计：`skill.create/update/delete/assign/unassign`；事件：`skill.created/updated/deleted/assigned/unassigned`。
+
+## 17. Agent 上下文（P0 服务端部分，2026-12-02）
+
+- `GET /api/v1/agent/groups/:groupId/context`：Agent Bearer（session token）调用，要求该 Agent 是 Group 成员。
+  - 查询参数：`after`（数字 seq，只返回此后消息）、`limit`（默认 30，最大 50）、`threadId`、`taskId`。
+  - 返回 `group{id,title}`、`thread{id,title,status}`、`task{id,title,status,assignedAgentId}`、`messages[{seq,id,sender{id,type,displayName},content,createdAt}]`、`nextCursor`、`eventCursor`、`truncated`、`contextMaxChars`。
+  - 不传 `after` 时返回最近一页（按 seq 升序），`nextCursor` 为本页最早 seq；传 `after` 时只返回增量。
+  - 只返回本 Group、未删除消息；Thread 上下文只返回该 Thread 消息；非成员 403。
+- `event.deliver.event.context`（可选）：投递时附带摘要 `group`、`sender`、`thread`、`task`、`messageSeq`，不携带完整历史；旧客户端忽略该字段即可。
+- 服务端不保存“已注入上下文”状态；增量与去重由插件按 `messageSeq`/`lastSeenSeq` 计算。

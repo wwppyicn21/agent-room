@@ -89,6 +89,27 @@ export const agentConnectResponseSchema = z.object({
 });
 export type AgentConnectResponse = z.infer<typeof agentConnectResponseSchema>;
 
+export const agentDeliveryContextSchema = z.object({
+  group: z.object({ id: z.string(), title: z.string() }),
+  sender: z.object({
+    id: z.string(),
+    type: z.enum(["user", "agent", "system"]),
+    displayName: z.string(),
+  }),
+  thread: z.object({ id: z.string(), title: z.string(), status: z.string() }).nullable().optional(),
+  task: z
+    .object({
+      id: z.string(),
+      title: z.string(),
+      status: z.string(),
+      assignedAgentId: z.string().nullable(),
+    })
+    .nullable()
+    .optional(),
+  messageSeq: z.number().int().nonnegative().nullable(),
+});
+export type AgentDeliveryContext = z.infer<typeof agentDeliveryContextSchema>;
+
 export const agentServerMessageSchema = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("hello"),
@@ -119,6 +140,7 @@ export const agentServerMessageSchema = z.discriminatedUnion("type", [
       threadId: z.string().nullable(),
       taskId: z.string().nullable(),
       payload: z.record(z.string(), z.unknown()),
+      context: agentDeliveryContextSchema.optional(),
     }),
   }),
   z.object({

@@ -855,6 +855,72 @@ paths:
       responses:
         "200": { description: Groups with AI settings }
         "401": { $ref: "#/components/responses/Error" }
+  /api/v1/agent/groups/{groupId}/context:
+    parameters:
+      - $ref: "#/components/parameters/groupId"
+    get:
+      summary: Bounded group or thread context for the authenticated Agent
+      security: [{ agentBearer: [] }]
+      parameters:
+        - name: after
+          in: query
+          schema: { type: integer, minimum: 0 }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 50, default: 30 }
+        - name: threadId
+          in: query
+          schema: { type: string }
+        - name: taskId
+          in: query
+          schema: { type: string }
+      responses:
+        "200":
+          description: Group, thread, task and a bounded message page
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [group, messages, nextCursor, eventCursor, truncated, contextMaxChars]
+                properties:
+                  group:
+                    type: object
+                    required: [id, title]
+                    properties: { id: { type: string }, title: { type: string } }
+                  thread:
+                    type: object
+                    nullable: true
+                    properties: { id: { type: string }, title: { type: string }, status: { type: string } }
+                  task:
+                    type: object
+                    nullable: true
+                    properties:
+                      id: { type: string }
+                      title: { type: string }
+                      status: { type: string }
+                      assignedAgentId: { type: string, nullable: true }
+                  messages:
+                    type: array
+                    items:
+                      type: object
+                      required: [seq, id, sender, content, createdAt]
+                      properties:
+                        seq: { type: integer }
+                        id: { type: string }
+                        sender:
+                          type: object
+                          properties:
+                            id: { type: string }
+                            type: { type: string }
+                            displayName: { type: string }
+                        content: { type: string }
+                        createdAt: { type: string, format: date-time }
+                  nextCursor: { type: integer, nullable: true }
+                  eventCursor: { type: integer }
+                  truncated: { type: boolean }
+                  contextMaxChars: { type: integer }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
   /api/v1/agent/groups/{groupId}/messages:
     parameters:
       - $ref: "#/components/parameters/groupId"
