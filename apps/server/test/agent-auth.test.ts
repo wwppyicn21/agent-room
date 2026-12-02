@@ -381,6 +381,58 @@ describe("agent websocket deliveries", () => {
     expect(pending.map((row) => row.status)).toEqual(["acked"]);
   }, 20_000);
 
+  it("marks a delivery failed or requeues it when the agent reports failure", async () => {
+    const { room, app } = await setup();
+    const owner = seedUser(room.ctx, "owner", "owner");
+    const groupId = seedGroup(room.ctx, owner);
+    const keys = pair();
+    const { agent, key } = registerAgentWithKey(room.ctx, {
+      displayName: "dsh",
+      runtime: "dsh",
+      publicKey: keys.pem,
+      actorUserId: owner,
+    });
+    addMember(room.ctx, { groupId, actorUserId: owner, memberType: "agent", memberId: agent.id });
+    const session = await completeConnect(app, keys, key.fingerprint);
+    const frames = await openSocket(app, String(session.body.sessionToken));
+    await frames.nextOf("hello");
+
+    postMessage(room.ctx, { groupId, actor: { type: "user", id: owner }, content: "terminal" });
+    const terminal = await frames.nextOf("event.deliver");
+    frames.send({
+      type: "event.fail",
+      deliveryId: terminal.deliveryId,
+      code: "prompt_failed",
+      message: "agent refused the turn",
+    });
+    const terminalResult = await frames.nextOf("event.fail.ok");
+    expect(terminalResult).toMatchObject({
+      deliveryId: terminal.deliveryId,
+      status: "failed",
+    });
+
+    postMessage(room.ctx, { groupId, actor: { type: "user", id: owner }, content: "retry" });
+    const retryable = await frames.nextOf("event.deliver");
+    frames.send({
+      type: "event.fail",
+      deliveryId: retryable.deliveryId,
+      code: "session_unavailable",
+      message: "temporary",
+      retryable: true,
+    });
+    const retryResult = await frames.nextOf("event.fail.ok");
+    expect(retryResult).toMatchObject({ deliveryId: retryable.deliveryId, status: "pending" });
+
+    const rows = room.ctx.db
+      .select()
+      .from(agentDeliveries)
+      .where(eq(agentDeliveries.agentId, agent.id))
+      .all();
+    expect(rows.find((row) => row.id === terminal.deliveryId)?.status).toBe("failed");
+    expect(rows.find((row) => row.id === retryable.deliveryId)?.status).toBe("pending");
+    frames.close();
+  });
+
   it("refuses the session token in the websocket URL and reuse of a ticket", async () => {
     const { room, app } = await setup();
     const owner = seedUser(room.ctx, "owner", "owner");

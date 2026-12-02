@@ -30,6 +30,12 @@ class FakeClient implements RoomClientLike {
   options: AgentClientOptions | undefined;
   context: AgentGroupContext | undefined;
   contextCalls: { groupId: string; options?: Record<string, unknown> }[] = [];
+  failCalls: {
+    deliveryId: string;
+    code: string;
+    message: string;
+    retryable: boolean;
+  }[] = [];
   async connect(): Promise<void> {
     if (this.connectDelayMs > 0) {
       await new Promise((resolve) => setTimeout(resolve, this.connectDelayMs));
@@ -70,6 +76,18 @@ class FakeClient implements RoomClientLike {
   }
   failAck(error = "ack failed"): void {
     this.acks.shift()?.reject(new Error(error));
+  }
+  async failDelivery(
+    deliveryId: string,
+    input: { code: string; message: string; retryable?: boolean },
+  ): Promise<"pending" | "failed"> {
+    this.failCalls.push({
+      deliveryId,
+      code: input.code,
+      message: input.message,
+      retryable: input.retryable === true,
+    });
+    return input.retryable ? "pending" : "failed";
   }
 }
 
@@ -296,6 +314,53 @@ describe("DSH plugin bridge", () => {
     expect(harness.prompts[1]?.content[0]?.text).toContain("New messages have arrived");
     expect(harness.client.contextCalls[1]?.options).toMatchObject({ after: 2, limit: 50 });
     expect(harness.bridge.deliveryStore.getMappings()[0]?.lastSeenSeq).toBe(3);
+    await harness.bridge.stop();
+  });
+
+  it("reports a missing mapping as a terminal delivery failure", async () => {
+    const harness = makeHarness([], { autoMapNewGroups: false });
+    await harness.bridge.start();
+    await waitFor(() => harness.client.connected);
+    await harness.deliver(messageEvent());
+    expect(harness.client.failCalls[0]).toMatchObject({ retryable: false, code: "no_mapping" });
+    expect(harness.bridge.deliveryStore.state("evd_1")).toBe("failed");
+    await harness.bridge.stop();
+  });
+
+  it("replaces an unavailable session and records a handoff", async () => {
+    const harness = makeHarness([{ groupId: "grp_a", sessionId: "ses_old", label: "Alpha" }], {
+      defaultWorkspace: "/tmp/workspace-a",
+      autoMapNewGroups: true,
+      createSessionId: "ses_new",
+      readSession: async (id) => {
+        if (id === "ses_old") throw new Error("session is gone");
+        return { id };
+      },
+    });
+    harness.client.context = {
+      group: { id: "grp_a", title: "Alpha" },
+      thread: null,
+      task: null,
+      messages: [
+        { seq: 1, id: "msg_1", sender: { id: "usr_1", type: "user", displayName: "Alice" }, content: "hello room", createdAt: "2026-01-01T00:00:00.000Z" },
+      ],
+      nextCursor: null,
+      eventCursor: 1,
+      truncated: false,
+      contextMaxChars: 12_000,
+    };
+    await harness.bridge.start();
+    await waitFor(() => harness.client.connected);
+    await harness.deliver(messageEvent());
+    expect(harness.controller.create).toHaveBeenCalled();
+    expect(harness.prompts[0]?.sessionId).toBe("ses_new");
+    expect(harness.prompts[0]?.content[0]?.text).toContain("previous working session");
+    expect(harness.prompts[0]?.content[0]?.text).toContain("session is gone");
+    const mapping = harness.bridge.deliveryStore.getMappings()[0];
+    expect(mapping?.sessionId).toBe("ses_new");
+    expect(mapping?.handoff).toBeNull();
+    expect(mapping?.contextEpoch).toBe(1);
+    expect(mapping?.lastSeenSeq).toBe(1);
     await harness.bridge.stop();
   });
 

@@ -194,6 +194,14 @@ export class AgentClient {
     string,
     { resolve: () => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> }
   >();
+  private readonly failWaiters = new Map<
+    string,
+    {
+      resolve: (status: "pending" | "failed") => void;
+      reject: (error: Error) => void;
+      timer: ReturnType<typeof setTimeout>;
+    }
+  >();
 
   constructor(options: AgentClientOptions) {
     this.options = options;
@@ -386,6 +394,15 @@ export class AgentClient {
           this.forgetAcknowledged(frame.deliveryIds);
           return;
         }
+        if (frame.type === "event.fail.ok") {
+          const waiter = this.failWaiters.get(String(frame.deliveryId));
+          if (waiter) {
+            clearTimeout(waiter.timer);
+            this.failWaiters.delete(String(frame.deliveryId));
+            waiter.resolve(frame.status as "pending" | "failed");
+          }
+          return;
+        }
         if (frame.type === "message.sent") {
           const clientMessageId =
             typeof frame.clientMessageId === "string" ? frame.clientMessageId : null;
@@ -405,6 +422,7 @@ export class AgentClient {
               new Error(String(frame.message ?? frame.code)),
             );
           }
+          this.rejectAllFailWaiters(new Error(String(frame.message ?? frame.code)));
           if (!settled) {
             settled = true;
             reject(new Error(String(frame.message ?? frame.code)));
@@ -424,6 +442,7 @@ export class AgentClient {
           this.clearReplyTimer(clientMessageId);
         }
         this.rejectAllMessageWaiters(new Error("websocket closed"));
+        this.rejectAllFailWaiters(new Error("websocket closed"));
         if (!settled) {
           settled = true;
           reject(new Error("websocket closed before hello"));
@@ -643,6 +662,46 @@ export class AgentClient {
    * not proof of persistence: callers that must not lose a reply should await
    * this method and retry with the same clientMessageId after a reconnect.
    */
+  /**
+   * Report a delivery as failed. Retryable failures return it to the server
+   * queue; terminal failures mark it failed. Resolves after `event.fail.ok`.
+   */
+  async failDelivery(
+    deliveryId: string,
+    input: { code: string; message: string; retryable?: boolean },
+    timeoutMs = 10_000,
+  ): Promise<"pending" | "failed"> {
+    if (!this.socket) throw new Error("socket is not open");
+    return new Promise<"pending" | "failed">((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.failWaiters.delete(deliveryId);
+        reject(new Error(`event.fail timed out for ${deliveryId}`));
+      }, timeoutMs);
+      this.failWaiters.set(deliveryId, { resolve, reject, timer });
+      try {
+        this.send({
+          type: "event.fail",
+          deliveryId,
+          code: input.code,
+          message: input.message,
+          retryable: input.retryable === true,
+        });
+      } catch (error) {
+        clearTimeout(timer);
+        this.failWaiters.delete(deliveryId);
+        reject(error instanceof Error ? error : new Error(String(error)));
+      }
+    });
+  }
+
+  private rejectAllFailWaiters(error: Error): void {
+    for (const waiter of this.failWaiters.values()) {
+      clearTimeout(waiter.timer);
+      waiter.reject(error);
+    }
+    this.failWaiters.clear();
+  }
+
   async sendMessageWithAck(
     groupId: string,
     content: string,
@@ -680,6 +739,7 @@ export class AgentClient {
     this.replyTimers.clear();
     this.pendingReplies.clear();
     this.rejectAllMessageWaiters(new Error("client closed"));
+    this.rejectAllFailWaiters(new Error("client closed"));
     this.socketOpen = false;
     this.socket?.close();
     this.socket = undefined;

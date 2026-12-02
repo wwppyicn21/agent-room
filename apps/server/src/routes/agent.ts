@@ -45,6 +45,7 @@ import {
   markDeliveryDelivered,
   MAX_DELIVERY_ATTEMPTS,
   redeliverDelivery,
+  requeueDelivery,
 } from "../modules/events.js";
 import { postMessage } from "../modules/messages.js";
 
@@ -422,6 +423,29 @@ export function registerAgentRoutes(app: FastifyInstance, deps: AgentRouteDepend
             }
           }
           send(socket, { type: "ack.ok", deliveryIds: acked });
+          return;
+        }
+        if (message.type === "event.fail") {
+          try {
+            const delivery = message.retryable
+              ? requeueDelivery(ctx, { deliveryId: message.deliveryId, agentId: agent.id })
+              : failDelivery(ctx, {
+                  deliveryId: message.deliveryId,
+                  agentId: agent.id,
+                  error: `${message.code}: ${message.message}`,
+                });
+            send(socket, {
+              type: "event.fail.ok",
+              deliveryId: delivery.id,
+              status: delivery.status === "pending" ? "pending" : "failed",
+            });
+          } catch (error) {
+            send(socket, {
+              type: "error",
+              code: error instanceof DomainError ? error.code : "internal_error",
+              message: error instanceof Error ? error.message : "delivery failure was rejected",
+            });
+          }
           return;
         }
         if (message.type === "message.send") {

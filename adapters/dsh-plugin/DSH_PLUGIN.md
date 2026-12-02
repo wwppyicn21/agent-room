@@ -116,6 +116,10 @@ Room event.deliver (message.created)
   且 state=prompting 时用同一 requestId 重试；
 - 映射游标：`mappings` 记录 `lastSeenSeq` / `contextEpoch` / `handoff`；新映射首次 Prompt
   使用最近历史，成功后推进 `lastSeenSeq`；已有映射只补增量，避免重复注入；
+- 失败上报：插件遇到不可恢复错误时调用 SDK `failDelivery(deliveryId, {code, message, retryable})`；
+  可重试错误由服务端放回 pending，终态错误标记 failed，不再靠 `event.ack` 静默吞掉；
+- Session 失效：映射的 Session 不存在时，如果启用了 `autoMapNewGroups` 且配置了默认工作区，
+  插件会创建新 Session、`contextEpoch+1`、写入 handoff，并用最近历史重建上下文；
 - 保留期：`deliveryRetentionDays`（默认 30）只清理已终态记录；`pending` / `processing` /
   `awaiting_response` 永不清理；加载时执行清理；prune 只要删除了任意 delivery 或 turn 就
   必须原子提交（即使同一 eventId 的 turn 因未终态而保留），删除与保留在同一次写入中生效。

@@ -69,6 +69,10 @@ export interface RoomClientLike {
     groupId: string,
     options?: { after?: number; limit?: number; threadId?: string; taskId?: string },
   ): Promise<AgentGroupContext>;
+  failDelivery?(
+    deliveryId: string,
+    input: { code: string; message: string; retryable?: boolean },
+  ): Promise<"pending" | "failed">;
 }
 
 interface SessionControllerLike {
@@ -435,6 +439,66 @@ export class RoomBridge {
     return query.readSession(sessionId);
   }
 
+  private async reportFailure(
+    event: AgentEvent,
+    code: string,
+    reason: string,
+    retryable: boolean,
+  ): Promise<void> {
+    this.lastError = reason;
+    this.logger.error(`agent-room: delivery ${event.eventId} failed: ${reason}`);
+    try {
+      await this.client?.failDelivery?.(event.eventId, { code, message: reason, retryable });
+    } catch (error) {
+      this.logger.warn(`agent-room: cannot report delivery failure: ${errorText(error)}`);
+    }
+    if (!retryable) await this.store.markFailed(event.eventId, reason);
+  }
+
+  /** Replace a mapping whose Session disappeared, keeping a handoff note. */
+  private async recoverMapping(
+    mapping: SessionMapping,
+    reason: string,
+  ): Promise<SessionMapping | undefined> {
+    if (!this.config.autoMapNewGroups) return undefined;
+    const controller = this.deps.ctx.get("sessionController") as SessionControllerLike | undefined;
+    if (!controller?.create) return undefined;
+    const target = this.config.defaultWorkspaceId
+      ? { workspaceId: this.config.defaultWorkspaceId }
+      : { cwd: this.config.defaultWorkspace };
+    if (!target.cwd && !("workspaceId" in target)) return undefined;
+    try {
+      const created = await controller.create(target);
+      if (!created?.sessionId) return undefined;
+      const next: SessionMapping = {
+        ...mapping,
+        sessionId: created.sessionId,
+        lastSeenSeq: null,
+        contextEpoch: (mapping.contextEpoch ?? 0) + 1,
+        handoff: reason,
+      };
+      this.mappings.set(mapping.groupId, next);
+      const updated = await this.store.updateMapping(mapping.groupId, {
+        sessionId: next.sessionId,
+        lastSeenSeq: null,
+        contextEpoch: next.contextEpoch,
+        handoff: next.handoff,
+      });
+      if (!updated) {
+        await this.store.recordMapping({
+          ...next,
+          createdAt: new Date(this.deps.now?.() ?? Date.now()).toISOString(),
+        });
+      }
+      this.validSessions.delete(mapping.sessionId);
+      this.logger.warn(`agent-room: replaced session for ${mapping.groupId}: ${reason}`);
+      return next;
+    } catch (error) {
+      this.logger.warn(`agent-room: cannot replace session for ${mapping.groupId}: ${errorText(error)}`);
+      return undefined;
+    }
+  }
+
   private async buildContextPrompt(
     event: AgentEvent,
     mapping: SessionMapping,
@@ -499,15 +563,16 @@ export class RoomBridge {
         mapping = await this.ensureMapping(groupId);
       } catch (error) {
         const reason = `cannot create a session for group ${groupId}: ${errorText(error)}`;
-        await this.store.markFailed(event.eventId, reason);
-        this.lastError = reason;
-        this.logger.error(`agent-room: delivery ${event.eventId} failed: ${reason}`);
+        await this.reportFailure(event, "session_create_failed", reason, true);
         return;
       }
       if (!mapping) {
-        await this.store.markFailed(event.eventId, `no session mapping for group ${groupId}`);
-        this.lastError = `no session mapping for group ${groupId}`;
-        this.logger.warn(`agent-room: dropping delivery ${event.eventId}: ${this.lastError}`);
+        await this.reportFailure(
+          event,
+          "no_mapping",
+          `no session mapping for group ${groupId}`,
+          false,
+        );
         return;
       }
     }
@@ -515,16 +580,21 @@ export class RoomBridge {
       await this.readSession(mapping.sessionId);
     } catch (error) {
       const reason = `session ${mapping.sessionId} is unavailable: ${errorText(error)}`;
-      await this.store.markFailed(event.eventId, reason);
-      this.lastError = reason;
-      this.logger.error(`agent-room: delivery ${event.eventId} failed: ${reason}`);
-      return;
+      const recovered = await this.recoverMapping(mapping, reason);
+      if (!recovered) {
+        await this.reportFailure(event, "session_unavailable", reason, false);
+        return;
+      }
+      mapping = recovered;
     }
     const controller = this.deps.ctx.get("sessionController") as SessionControllerLike | undefined;
     if (!controller) {
-      await this.store.markFailed(event.eventId, "sessionController service is unavailable");
-      this.lastError = "sessionController service is unavailable";
-      this.logger.error("agent-room: sessionController service is unavailable");
+      await this.reportFailure(
+        event,
+        "controller_unavailable",
+        "sessionController service is unavailable",
+        true,
+      );
       return;
     }
     // A persisted Session is cold at process start. Prompting without resuming
@@ -534,16 +604,12 @@ export class RoomBridge {
         const resolved = await controller.resolveAgent(mapping.sessionId);
         if (resolved.error) {
           const reason = `session ${mapping.sessionId} agent is unavailable: ${JSON.stringify(resolved.error)}`;
-          await this.store.markFailed(event.eventId, reason);
-          this.lastError = reason;
-          this.logger.error(`agent-room: delivery ${event.eventId} failed: ${reason}`);
+          await this.reportFailure(event, "agent_unavailable", reason, false);
           return;
         }
       } catch (error) {
         const reason = `session ${mapping.sessionId} agent failed to resume: ${errorText(error)}`;
-        await this.store.markFailed(event.eventId, reason);
-        this.lastError = reason;
-        this.logger.error(`agent-room: delivery ${event.eventId} failed: ${reason}`);
+        await this.reportFailure(event, "agent_resume_failed", reason, true);
         return;
       }
     }
@@ -575,7 +641,12 @@ export class RoomBridge {
           });
           await this.store.markCompleted(event.eventId);
         } catch (error) {
-          await this.store.markFailed(event.eventId, `reply pending: ${errorText(error)}`);
+          await this.reportFailure(
+            event,
+            "reply_delivery_failed",
+            `reply pending: ${errorText(error)}`,
+            !isPermanentDeliveryError(error),
+          );
         }
         return;
       }
@@ -683,9 +754,7 @@ export class RoomBridge {
       const reason = errorText(error);
       this.removePending(mapping.sessionId, event.eventId);
       await this.store.updateTurn(event.eventId, { state: "failed", error: reason });
-      await this.store.markFailed(event.eventId, reason);
-      this.lastError = reason;
-      this.logger.error(`agent-room: prompt for ${event.eventId} failed: ${reason}`);
+      await this.reportFailure(event, "prompt_failed", reason, !isPermanentDeliveryError(error));
     }
   }
 

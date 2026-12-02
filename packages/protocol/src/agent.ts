@@ -175,6 +175,11 @@ export const agentServerMessageSchema = z.discriminatedUnion("type", [
     clientMessageId: z.string().nullable(),
   }),
   z.object({
+    type: z.literal("event.fail.ok"),
+    deliveryId: z.string(),
+    status: z.enum(["pending", "failed"]),
+  }),
+  z.object({
     type: z.literal("error"),
     code: z.string(),
     message: z.string(),
@@ -187,6 +192,13 @@ export const agentClientMessageSchema = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("event.ack"),
     deliveryIds: z.array(z.string()).min(1).max(200),
+  }),
+  z.object({
+    type: z.literal("event.fail"),
+    deliveryId: z.string(),
+    code: z.string().trim().min(1).max(100),
+    message: z.string().max(2_000),
+    retryable: z.boolean().optional(),
   }),
   z.object({
     type: z.literal("command.ack"),

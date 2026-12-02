@@ -62,13 +62,14 @@ protocolVersion=1
 - 升级凭证：`POST /api/v1/agent/socket-ticket`（`Authorization: Bearer <sessionToken>`）换取一次性、短时的 `ticket`，再 `GET /api/v1/agent/connect?ticket=...`；也接受 `Authorization: Bearer <sessionToken>` 直接升级。长期 session token 不再出现在 URL，重复使用或过期 ticket 均 401。
 - 帧：
 
-| 方向           | 帧                                                                     |
-| -------------- | ---------------------------------------------------------------------- |
-| Server → Agent | `hello`（serverId、heartbeatMs、sessionExpiresAt、agent、outstanding） |
-| Server → Agent | `event.deliver`（deliveryId + 事件体）                                 |
-| Agent → Server | `event.ack` `{ deliveryIds }` → `ack.ok`                               |
-| Agent → Server | `ping` → `pong`；`message.send` → `message.sent`；`agent.status`       |
-| Server → Agent | `error`（`unauthorized` / `session_closed` / `command_failed` 等）     |
+| 方向           | 帧                                                                         |
+| -------------- | -------------------------------------------------------------------------- |
+| Server → Agent | `hello`（serverId、heartbeatMs、sessionExpiresAt、agent、outstanding）     |
+| Server → Agent | `event.deliver`（deliveryId + 事件体）                                     |
+| Agent → Server | `event.ack` `{ deliveryIds }` → `ack.ok`                                   |
+| Agent → Server | `event.fail` `{ deliveryId, code, message, retryable? }` → `event.fail.ok` |
+| Agent → Server | `ping` → `pong`；`message.send` → `message.sent`；`agent.status`           |
+| Server → Agent | `error`（`unauthorized` / `session_closed` / `command_failed` 等）         |
 
 - 投递顺序：`pending → delivered`（发送前标记）→ `acked`。进程每秒扫描一次该 Agent 的
   `pending` + 租约（30s）已过期的 `delivered`；重连时用 `includeUnacked` 立即补发所有已送达未 ack 的事件，Agent 按 `deliveryId` 去重。
@@ -243,3 +244,13 @@ Codex / 第三方 Plugin 除 WebSocket 外，也可用同一 Agent Bearer 会话
   - 只返回本 Group、未删除消息；Thread 上下文只返回该 Thread 消息；非成员 403。
 - `event.deliver.event.context`（可选）：投递时附带摘要 `group`、`sender`、`thread`、`task`、`messageSeq`，不携带完整历史；旧客户端忽略该字段即可。
 - 服务端不保存“已注入上下文”状态；增量与去重由插件按 `messageSeq`/`lastSeenSeq` 计算。
+
+## 18. Agent 投递失败上报与 Session 重建（P1，2026-12-02）
+
+- Agent 帧 `event.fail { deliveryId, code, message, retryable? }`：
+  - `retryable: true`：服务端把该 delivery 放回 `pending`，后续 poll 重投同一 `deliveryId`；
+  - 默认/`retryable: false`：标记 `failed`，记录 `lastError = "<code>: <message>"`，不再重投；
+  - 只允许操作该 Agent 自己的 delivery；成功回 `event.fail.ok { deliveryId, status: "pending" | "failed" }`。
+- 插件在 Session 缺失、Prompt 失败、回复发送失败等路径调用 SDK `failDelivery()`；可重试错误不静默 ack。
+- Session 失效重建：映射的 Session 不可用时，若启用 `autoMapNewGroups` 且有默认工作区，插件创建新
+  Session、`contextEpoch+1`、写入 handoff，并用最近历史重建 Prompt；成功后清空 handoff 并推进 `lastSeenSeq`。

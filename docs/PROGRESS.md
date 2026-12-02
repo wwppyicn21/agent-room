@@ -1197,3 +1197,14 @@ M6 卸载/更新验收、M7、M9。
 - `apps/server/src/routes/agent.ts`：在 `event.deliver` 中组装 context（message.created 的 `messageSeq` 来自 payload.seq）。
 - 测试：`apps/server/test/http-room.test.ts` 新增 2 例（最近页/增量/发送者、Thread 上下文/非成员 403）；`agent-auth.test.ts` 断言投递 context；49 files / 332 tests。
 - 边界：只做服务端 P0；插件 Store v4、三态 PromptBuilder、预算裁剪与 `event.fail` 尚未实现；未新增数据库迁移。
+
+## P1 投递失败上报与 Session 重建（2026-12-02）
+
+- 协议：Agent 客户端新增 `event.fail { deliveryId, code, message, retryable? }`，服务端返回
+  `event.fail.ok { deliveryId, status }`；`retryable` 放回 pending，否则标记 failed。
+- 服务端：`apps/server/src/routes/agent.ts` 校验归属后调用 `requeueDelivery` / `failDelivery`；
+  `agent-auth.test.ts` 新增失败/重试两例（19 tests）。
+- SDK：`AgentClient.failDelivery()` 等待 `event.fail.ok`，断线/关闭时 reject 所有等待者。
+- 插件：`RoomBridge.reportFailure()` 统一上报；Session 缺失时 `recoverMapping()` 自动创建新
+  Session、写 handoff、递增 `contextEpoch`；测试 5 files / 61 tests。
+- 文档：AUTH §18、DSH_PLUGIN Delivery 章节。
