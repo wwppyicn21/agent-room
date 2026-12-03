@@ -20,6 +20,8 @@ export const ID_PREFIXES = [
   "apv",
   "wks",
   "skl",
+  "skv",
+  "skf",
   "cmd",
   "bnd",
   "dec",

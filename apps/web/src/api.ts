@@ -197,6 +197,11 @@ export interface Skill {
   content: string;
   source: string | null;
   tags: string[];
+  status: "draft" | "published" | "deprecated";
+  currentVersion: number;
+  bundleHash: string;
+  sizeBytes: number;
+  publishedAt: number | null;
   createdByUserId: string;
   createdAt: number;
   updatedAt: number;
@@ -587,6 +592,14 @@ export class ApiClient {
 
   deleteSkill(skillId: string): Promise<void> {
     return this.delete(`/api/v1/skills/${skillId}`);
+  }
+
+  publishSkill(skillId: string): Promise<{ skill: Skill; version: { version: number } }> {
+    return this.post(`/api/v1/skills/${skillId}/publish`, {});
+  }
+
+  deprecateSkill(skillId: string): Promise<{ skill: Skill }> {
+    return this.post(`/api/v1/skills/${skillId}/deprecate`, {});
   }
 
   assignSkill(skillId: string, agentId: string): Promise<{ skill: Skill }> {

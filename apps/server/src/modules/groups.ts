@@ -1,8 +1,10 @@
-import { and, desc, eq, notInArray, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, notInArray, sql } from "drizzle-orm";
 import {
   agentBindings,
+  agentSkills,
   agents,
   groupMembers,
+  skills,
   type GroupMemberRow,
   type GroupRow,
   groups,
@@ -344,6 +346,19 @@ export function removeMember(
           and(eq(agentBindings.agentId, input.memberId), eq(agentBindings.groupId, input.groupId)),
         )
         .run();
+      const skillIds = db
+        .select({ id: skills.id })
+        .from(skills)
+        .where(eq(skills.groupId, input.groupId))
+        .all()
+        .map((row) => row.id);
+      if (skillIds.length > 0) {
+        db.delete(agentSkills)
+          .where(
+            and(eq(agentSkills.agentId, input.memberId), inArray(agentSkills.skillId, skillIds)),
+          )
+          .run();
+      }
     }
     appendEvent(db, {
       type: "group.member_removed",

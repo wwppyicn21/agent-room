@@ -1259,3 +1259,11 @@ M6 卸载/更新验收、M7、M9。
     回复仍绑定触发消息。
 - 已知限制：Agent 离线期间的消息不会单独排队投递（参与决策跳过离线 Agent），只能在下一条
   触发消息的背景里补齐，不会逐条回复；如需逐条补答需改服务端参与/投递策略。
+
+## P2 Skills Registry（2026-12-04）
+
+- `skills` 增加发布状态、当前版本、bundle hash 与大小；新增 `skill_versions`（不可变发布快照）与 `skill_files`（草稿文件）。
+- 支持 `SKILL.md` frontmatter（name/description/tags）解析、发布/弃用、版本历史、文件路径/MIME/大小边界。
+- Agent Bearer：List/Search、Describe、File；仅返回已发布且已分配、且 Agent 仍是群成员的 Skill；内容标记 `untrusted=true`。
+- 群成员移除时同时撤销 Skill 分配；发布/弃用写事件与审计。
+- 测试：服务端 51 files / 348 tests；Web 与 E2E 15 通过；文档见 `docs/SKILL_REGISTRY.md`。

@@ -355,6 +355,13 @@ export const skills = sqliteTable(
     content: text("content").notNull().default(""),
     source: text("source"),
     tags: text("tags").notNull().default(""),
+    status: text("status", { enum: ["draft", "published", "deprecated"] })
+      .notNull()
+      .default("draft"),
+    currentVersion: integer("current_version").notNull().default(0),
+    bundleHash: text("bundle_hash").notNull().default(""),
+    sizeBytes: integer("size_bytes").notNull().default(0),
+    publishedAt: integer("published_at"),
     createdByUserId: text("created_by_user_id")
       .notNull()
       .references(() => users.id),
@@ -387,8 +394,55 @@ export const agentSkills = sqliteTable(
   ],
 );
 
+export const skillVersions = sqliteTable(
+  "skill_versions",
+  {
+    id: text("id").primaryKey(),
+    skillId: text("skill_id")
+      .notNull()
+      .references(() => skills.id, { onDelete: "cascade" }),
+    version: integer("version").notNull(),
+    description: text("description").notNull().default(""),
+    content: text("content").notNull().default(""),
+    bundleJson: text("bundle_json").notNull().default("[]"),
+    bundleHash: text("bundle_hash").notNull().default(""),
+    sizeBytes: integer("size_bytes").notNull().default(0),
+    createdByUserId: text("created_by_user_id")
+      .notNull()
+      .references(() => users.id),
+    createdAt: integer("created_at").notNull(),
+  },
+  (table) => [
+    uniqueIndex("skill_versions_skill_version_uq").on(table.skillId, table.version),
+    index("skill_versions_skill_created_idx").on(table.skillId, table.createdAt),
+  ],
+);
+
+/** Draft files uploaded for a skill; publish snapshots them into bundle_json. */
+export const skillFiles = sqliteTable(
+  "skill_files",
+  {
+    id: text("id").primaryKey(),
+    skillId: text("skill_id")
+      .notNull()
+      .references(() => skills.id, { onDelete: "cascade" }),
+    path: text("path").notNull(),
+    mimeType: text("mime_type").notNull().default("text/plain"),
+    sizeBytes: integer("size_bytes").notNull().default(0),
+    content: text("content").notNull(),
+    createdAt: integer("created_at").notNull(),
+    updatedAt: integer("updated_at").notNull(),
+  },
+  (table) => [
+    uniqueIndex("skill_files_skill_path_uq").on(table.skillId, table.path),
+    index("skill_files_skill_idx").on(table.skillId),
+  ],
+);
+
 export type SkillRow = typeof skills.$inferSelect;
 export type AgentSkillRow = typeof agentSkills.$inferSelect;
+export type SkillVersionRow = typeof skillVersions.$inferSelect;
+export type SkillFileRow = typeof skillFiles.$inferSelect;
 
 // ---------------------------------------------------------------------------
 // Tasks and runs

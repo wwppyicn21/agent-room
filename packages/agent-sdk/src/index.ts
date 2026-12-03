@@ -141,6 +141,25 @@ export interface AgentGroupContext {
   contextMaxChars: number;
 }
 
+export interface AgentSkillSummary {
+  id: string;
+  groupId: string;
+  name: string;
+  description: string;
+  tags: string[];
+  version: number;
+  bundleHash: string;
+  sizeBytes: number;
+  updatedAt: number;
+}
+
+export interface AgentSkillDetail {
+  skill: AgentSkillSummary;
+  instructions: string;
+  files: { path: string; mimeType: string; sizeBytes: number }[];
+  untrusted: true;
+}
+
 export function publicKeyFingerprint(publicKey: KeyObject): string {
   return fingerprintOfPublicKeyDer(publicKey.export({ type: "spki", format: "der" }) as Buffer);
 }
@@ -413,6 +432,37 @@ export class AgentClient {
     return (await this.getJson(
       `/api/v1/agent/groups/${encodeURIComponent(groupId)}/context${suffix}`,
     )) as unknown as AgentGroupContext;
+  }
+
+  /** Published skills assigned to this Agent. Skill content is untrusted input. */
+  async listSkills(
+    options: { groupId?: string; q?: string; tag?: string } = {},
+  ): Promise<AgentSkillSummary[]> {
+    const params = new URLSearchParams();
+    if (options.groupId) params.set("groupId", options.groupId);
+    if (options.q) params.set("q", options.q);
+    if (options.tag) params.set("tag", options.tag);
+    const suffix = params.size > 0 ? `?${params.toString()}` : "";
+    const body = await this.getJson(`/api/v1/agent/skills${suffix}`);
+    return (body.skills as AgentSkillSummary[]) ?? [];
+  }
+
+  /** Metadata, instructions and file list for one published skill. */
+  async getSkill(skillId: string): Promise<AgentSkillDetail> {
+    return (await this.getJson(
+      `/api/v1/agent/skills/${encodeURIComponent(skillId)}`,
+    )) as unknown as AgentSkillDetail;
+  }
+
+  /** One file from the published skill bundle. */
+  async getSkillFile(
+    skillId: string,
+    path: string,
+  ): Promise<{ path: string; mimeType: string; sizeBytes: number; content: string }> {
+    const params = new URLSearchParams({ path });
+    return (await this.getJson(
+      `/api/v1/agent/skills/${encodeURIComponent(skillId)}/files?${params.toString()}`,
+    )) as unknown as { path: string; mimeType: string; sizeBytes: number; content: string };
   }
 
   /** Thread history for a task this Agent is assigned to. */

@@ -1575,6 +1575,11 @@ M6 完成代码、测试与文档（**29 files / 228 tests**）。实现要点�
 被 blocked、`/api/v1/agent/*` 被 dev auth 拦截等问题。实机后清空映射、禁用插件、停止临时
 Room Server（安装保留）。
 
+P2 Skills Registry（2026-12-04）：`skills` 增发布状态/当前版本/hash/size，新增
+`skill_versions`（不可变快照）与 `skill_files`（草稿文件）；`SKILL.md` frontmatter 解析、
+发布/弃用、文件大小/MIME/路径边界、Agent Bearer List/Describe/File API；见
+`docs/SKILL_REGISTRY.md`。
+
 P1 Adapter Contract（2026-12-03）：新增 `adapterCapabilities`、`agent_bindings`、
 `agent_deliveries.delivery_mode/evidence`、`agent_decisions`；Agent 可上报绑定、投递证据和
 reply/skip/defer 决策；`sessionCreationPolicy` 默认 `never`。契约见 `docs/ADAPTER_CONTRACT.md`。

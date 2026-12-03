@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Agent Room API
-  version: 0.8.0
+  version: 0.9.0
   description: |
     M5 surface: groups, messages, threads, tasks, approvals and events.
     M8 server prerequisite: one-time tickets for the browser realtime WebSocket
@@ -1100,6 +1100,121 @@ paths:
       responses:
         "200": { description: Decisions }
         "403": { description: Manager access required }
+  /api/v1/skills/{skillId}/publish:
+    post:
+      summary: Snapshot the draft into an immutable published version
+      parameters:
+        - name: skillId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Published skill and version (content is untrusted input) }
+        "400": { description: Skill is empty or too large }
+        "403": { description: Manager access required }
+  /api/v1/skills/{skillId}/deprecate:
+    post:
+      summary: Hide a published skill from Agents
+      parameters:
+        - name: skillId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Skill deprecated }
+  /api/v1/skills/{skillId}/versions:
+    get:
+      summary: List immutable versions
+      parameters:
+        - name: skillId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Versions }
+  /api/v1/skills/{skillId}/files:
+    parameters:
+      - name: skillId
+        in: path
+        required: true
+        schema: { type: string }
+    get:
+      summary: List draft files
+      responses:
+        "200": { description: Files }
+    put:
+      summary: Create or replace a draft file
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [path, mimeType, content]
+              properties:
+                path: { type: string, maxLength: 200 }
+                mimeType: { type: string, maxLength: 100 }
+                content: { type: string, maxLength: 600000 }
+      responses:
+        "201": { description: File stored }
+        "400": { description: Path, MIME type or size rejected }
+    delete:
+      summary: Remove a draft file
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [path]
+              properties:
+                path: { type: string }
+      responses:
+        "204": { description: File removed }
+  /api/v1/agent/skills:
+    get:
+      summary: List published skills assigned to the Agent
+      security: [{ agentBearer: [] }]
+      parameters:
+        - name: groupId
+          in: query
+          schema: { type: string }
+        - name: q
+          in: query
+          schema: { type: string }
+        - name: tag
+          in: query
+          schema: { type: string }
+      responses:
+        "200": { description: Skill summaries; content is not included }
+  /api/v1/agent/skills/{skillId}:
+    get:
+      summary: Describe one assigned published skill
+      security: [{ agentBearer: [] }]
+      parameters:
+        - name: skillId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Metadata, instructions, file list and untrusted=true }
+        "404": { description: Not assigned or not published }
+  /api/v1/agent/skills/{skillId}/files:
+    get:
+      summary: Retrieve one file from the published bundle
+      security: [{ agentBearer: [] }]
+      parameters:
+        - name: skillId
+          in: path
+          required: true
+          schema: { type: string }
+        - name: path
+          in: query
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: File content with untrusted=true }
+        "404": { description: File not in the published version }
   /api/v1/agent/tasks:
     get:
       summary: Tasks assigned to the authenticated Agent (recovery)

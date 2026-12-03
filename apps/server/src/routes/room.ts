@@ -42,11 +42,20 @@ import {
   startTask,
 } from "../modules/tasks.js";
 import {
+  addSkillFile,
   assignSkill,
   createSkill,
   deleteSkill,
+  deprecateSkill,
+  getAgentSkill,
+  getAgentSkillFile,
   getSkill,
+  listAgentSkills,
+  listSkillFiles,
   listSkills,
+  listSkillVersions,
+  publishSkill,
+  removeSkillFile,
   unassignSkill,
   updateSkill,
 } from "../modules/skills.js";
@@ -212,14 +221,31 @@ const createTaskBody = z.object({
 
 const createWorkspaceBody = z.object({ name: z.string().trim().min(1).max(100) });
 const skillTags = z.array(z.string().trim().min(1).max(40)).max(10);
-const createSkillBody = z.object({
-  name: z.string().trim().min(1).max(100),
+const createSkillBody = z
+  .object({
+    name: z.string().trim().min(1).max(100).optional(),
+    skillMd: z.string().max(100000).optional(),
+    description: z.string().trim().max(2000).optional(),
+    content: z.string().max(20000).optional(),
+    source: z.string().trim().max(500).nullish(),
+    tags: skillTags.optional(),
+  })
+  .refine((body) => Boolean(body.name || body.skillMd), {
+    message: "name or skillMd is required",
+  });
+const updateSkillBody = z.object({
+  name: z.string().trim().min(1).max(100).optional(),
+  skillMd: z.string().max(100000).optional(),
   description: z.string().trim().max(2000).optional(),
   content: z.string().max(20000).optional(),
   source: z.string().trim().max(500).nullish(),
   tags: skillTags.optional(),
 });
-const updateSkillBody = createSkillBody.partial();
+const skillFileBody = z.object({
+  path: z.string().trim().min(1).max(200),
+  mimeType: z.string().trim().min(1).max(100),
+  content: z.string().max(600000),
+});
 
 const assignTaskBody = z.object({ agentId: z.string().trim().min(1) });
 const progressBody = z.object({
@@ -605,7 +631,8 @@ export function registerRoomRoutes(app: FastifyInstance, deps: RoomRouteDependen
     const skill = createSkill(ctx, {
       groupId,
       actorUserId: actor.id,
-      name: body.name,
+      name: body.name ?? "",
+      skillMd: body.skillMd,
       description: body.description,
       content: body.content,
       source: body.source,
@@ -652,6 +679,81 @@ export function registerRoomRoutes(app: FastifyInstance, deps: RoomRouteDependen
     const actor = actorOf(request);
     const { skillId, agentId } = params<{ skillId: string; agentId: string }>(request);
     return { skill: unassignSkill(ctx, { skillId, agentId, actorUserId: actor.id }) };
+  });
+
+  app.post("/api/v1/skills/:skillId/publish", async (request) => {
+    const actor = actorOf(request);
+    const { skillId } = params<{ skillId: string }>(request);
+    return publishSkill(ctx, { skillId, actorUserId: actor.id });
+  });
+
+  app.post("/api/v1/skills/:skillId/deprecate", async (request) => {
+    const actor = actorOf(request);
+    const { skillId } = params<{ skillId: string }>(request);
+    return { skill: deprecateSkill(ctx, { skillId, actorUserId: actor.id }) };
+  });
+
+  app.get("/api/v1/skills/:skillId/versions", async (request) => {
+    const actor = actorOf(request);
+    const { skillId } = params<{ skillId: string }>(request);
+    return { versions: listSkillVersions(ctx, { skillId, viewerUserId: actor.id }) };
+  });
+
+  app.get("/api/v1/skills/:skillId/files", async (request) => {
+    const actor = actorOf(request);
+    const { skillId } = params<{ skillId: string }>(request);
+    return { files: listSkillFiles(ctx, { skillId, viewerUserId: actor.id }) };
+  });
+
+  app.put("/api/v1/skills/:skillId/files", async (request, reply) => {
+    const actor = actorOf(request);
+    const { skillId } = params<{ skillId: string }>(request);
+    const body = parseBody(skillFileBody, request.body);
+    const file = addSkillFile(ctx, {
+      skillId,
+      actorUserId: actor.id,
+      path: body.path,
+      mimeType: body.mimeType,
+      content: body.content,
+    });
+    reply.code(201);
+    return { file };
+  });
+
+  app.delete("/api/v1/skills/:skillId/files", async (request, reply) => {
+    const actor = actorOf(request);
+    const { skillId } = params<{ skillId: string }>(request);
+    const body = parseBody(z.object({ path: z.string().trim().min(1).max(200) }), request.body);
+    removeSkillFile(ctx, { skillId, actorUserId: actor.id, path: body.path });
+    reply.code(204);
+    return null;
+  });
+
+  app.get("/api/v1/agent/skills", async (request) => {
+    const agent = agentOf(ctx, request);
+    const query = request.query as { groupId?: string; q?: string; tag?: string };
+    return {
+      skills: listAgentSkills(ctx, {
+        agentId: agent,
+        groupId: query.groupId,
+        q: query.q,
+        tag: query.tag,
+      }),
+    };
+  });
+
+  app.get("/api/v1/agent/skills/:skillId", async (request) => {
+    const agent = agentOf(ctx, request);
+    const { skillId } = params<{ skillId: string }>(request);
+    return getAgentSkill(ctx, { agentId: agent, skillId });
+  });
+
+  app.get("/api/v1/agent/skills/:skillId/files", async (request) => {
+    const agent = agentOf(ctx, request);
+    const { skillId } = params<{ skillId: string }>(request);
+    const path = (request.query as { path?: string }).path;
+    if (!path) throw new ValidationError("path query parameter is required");
+    return getAgentSkillFile(ctx, { agentId: agent, skillId, path });
   });
 
   app.get("/api/v1/groups/:groupId/deliveries/stats", async (request) => {

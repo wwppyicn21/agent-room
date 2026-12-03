@@ -108,5 +108,7 @@ export const EVENT_TYPES = [
   "skill.deleted",
   "skill.assigned",
   "skill.unassigned",
+  "skill.published",
+  "skill.deprecated",
 ] as const;
 export type EventType = (typeof EVENT_TYPES)[number];

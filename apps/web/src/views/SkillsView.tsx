@@ -116,6 +116,26 @@ export function SkillsView({
     }
   }
 
+  async function publish(skill: Skill) {
+    try {
+      const result = await api.publishSkill(skill.id);
+      notify(`已发布 v${result.version.version}`);
+      await load();
+    } catch (cause) {
+      onError(cause);
+    }
+  }
+
+  async function deprecate(skill: Skill) {
+    try {
+      await api.deprecateSkill(skill.id);
+      notify("Skill 已弃用，Agent 将不再看到它");
+      await load();
+    } catch (cause) {
+      onError(cause);
+    }
+  }
+
   async function remove(skill: Skill) {
     setPending(null);
     try {
@@ -235,7 +255,13 @@ export function SkillsView({
                   Sk
                 </span>
                 <div>
-                  <h3>{skill.name}</h3>
+                  <h3>
+                    {skill.name}
+                    <span className={`badge ${skill.status}`}>{skill.status}</span>
+                    {skill.currentVersion > 0 && (
+                      <span className="muted small"> v{skill.currentVersion}</span>
+                    )}
+                  </h3>
                   {skill.source ? (
                     <a
                       className="skill-source"
@@ -305,6 +331,16 @@ export function SkillsView({
                         </option>
                       ))}
                   </select>
+                  {skill.status !== "published" && (
+                    <button className="link" onClick={() => void publish(skill)}>
+                      发布
+                    </button>
+                  )}
+                  {skill.status === "published" && (
+                    <button className="link" onClick={() => void deprecate(skill)}>
+                      弃用
+                    </button>
+                  )}
                   <button className="link danger-link" onClick={() => setPending(skill)}>
                     删除
                   </button>

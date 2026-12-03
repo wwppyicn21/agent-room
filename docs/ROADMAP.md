@@ -155,6 +155,9 @@ Agent Room 是独立的 Agent 协作中心。
 | M8 | Web Client | Completed (2026-11-27) — web UI + Playwright E2E 9; 43 files / 291 tests; production serving pending (M9) |
 | M9 | Deployment / Migration | In progress — local artifacts done; target host/Cloudflare acceptance pending |
 
+P2 Skills Registry implemented on 2026-12-04: SKILL.md parsing, immutable versions with bundle hash,
+file boundaries, Agent Bearer List/Describe/File and publish/deprecate (see `docs/SKILL_REGISTRY.md`).
+
 开发必须按照依赖顺序进行。
 
 M5 完成后，M6 和 M7 可以并行开发，但必须共享统一 Protocol、SDK 和 API Contract。

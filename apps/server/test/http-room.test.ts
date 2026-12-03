@@ -923,4 +923,74 @@ describe("M5 review fix 3 REST revocation", () => {
     });
     expect(listed.json().decisions).toHaveLength(1);
   });
+
+  it("serves published assigned skills to an Agent and hides them from others", async () => {
+    const { app, ctx, owner } = await setup();
+    const group = await app.inject({
+      method: "POST",
+      url: "/api/v1/groups",
+      headers: { "x-dev-user-id": owner },
+      payload: { name: "skills" },
+    });
+    const groupId = group.json().group.id;
+    const agentId = registerAgent(ctx, {
+      displayName: "reader",
+      runtime: "test",
+      actorUserId: owner,
+    }).id;
+    addMember(ctx, { groupId, actorUserId: owner, memberType: "agent", memberId: agentId });
+    const created = await app.inject({
+      method: "POST",
+      url: `/api/v1/groups/${groupId}/skills`,
+      headers: { "x-dev-user-id": owner },
+      payload: { name: "Runbook", content: "restart the worker" },
+    });
+    const skillId = created.json().skill.id;
+    await app.inject({
+      method: "POST",
+      url: `/api/v1/skills/${skillId}/agents/${agentId}`,
+      headers: { "x-dev-user-id": owner },
+    });
+    const token = agentToken(ctx, agentId);
+    const before = await app.inject({
+      method: "GET",
+      url: `/api/v1/agent/skills?groupId=${groupId}`,
+      headers: { authorization: `Bearer ${token}` },
+    });
+    expect(before.json().skills).toEqual([]);
+
+    await app.inject({
+      method: "POST",
+      url: `/api/v1/skills/${skillId}/publish`,
+      headers: { "x-dev-user-id": owner },
+    });
+    const listed = await app.inject({
+      method: "GET",
+      url: `/api/v1/agent/skills?groupId=${groupId}`,
+      headers: { authorization: `Bearer ${token}` },
+    });
+    expect(listed.json().skills).toHaveLength(1);
+    const described = await app.inject({
+      method: "GET",
+      url: `/api/v1/agent/skills/${skillId}`,
+      headers: { authorization: `Bearer ${token}` },
+    });
+    expect(described.json()).toMatchObject({
+      instructions: "restart the worker",
+      untrusted: true,
+    });
+
+    const outsiderId = registerAgent(ctx, {
+      displayName: "outsider",
+      runtime: "test",
+      actorUserId: owner,
+    }).id;
+    const outsiderToken = agentToken(ctx, outsiderId);
+    const denied = await app.inject({
+      method: "GET",
+      url: `/api/v1/agent/skills/${skillId}`,
+      headers: { authorization: `Bearer ${outsiderToken}` },
+    });
+    expect(denied.statusCode).toBe(404);
+  });
 });

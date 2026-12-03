@@ -1,5 +1,15 @@
+import { createHash } from "node:crypto";
 import { and, asc, desc, eq, inArray } from "drizzle-orm";
-import { agents, agentSkills, groupMembers, skills, type SkillRow } from "@room/database";
+import {
+  agents,
+  agentSkills,
+  groupMembers,
+  skillFiles,
+  skills,
+  skillVersions,
+  type SkillVersionRow,
+  type SkillRow,
+} from "@room/database";
 import { newId } from "@room/protocol";
 import { recordAudit } from "./audit.js";
 import type { RoomContext, RoomDb } from "./context.js";
@@ -23,13 +33,58 @@ export interface SkillView extends Omit<SkillRow, "tags"> {
   agents: SkillAgent[];
 }
 
+export interface SkillFileView {
+  id: string;
+  path: string;
+  mimeType: string;
+  sizeBytes: number;
+  updatedAt: number;
+}
+
+export interface SkillVersionView {
+  version: number;
+  description: string;
+  content: string;
+  files: { path: string; mimeType: string; sizeBytes: number }[];
+  bundleHash: string;
+  sizeBytes: number;
+  createdAt: number;
+}
+
+export interface AgentSkillView {
+  id: string;
+  groupId: string;
+  name: string;
+  description: string;
+  tags: string[];
+  version: number;
+  bundleHash: string;
+  sizeBytes: number;
+  updatedAt: number;
+}
+
 interface SkillInput {
   name: string;
   description?: string;
   content?: string;
   source?: string | null;
   tags?: string[];
+  skillMd?: string;
 }
+
+const MAX_FILES = 20;
+const MAX_FILE_BYTES = 512 * 1024;
+const MAX_BUNDLE_BYTES = 2 * 1024 * 1024;
+const ALLOWED_MIME = new Set([
+  "text/markdown",
+  "text/plain",
+  "text/x-markdown",
+  "application/json",
+  "text/x-python",
+  "text/javascript",
+  "text/typescript",
+  "text/yaml",
+]);
 
 function text(value: string | undefined, field: string, max: number): string {
   const trimmed = (value ?? "").trim();
@@ -55,6 +110,64 @@ function splitTags(raw: string): string[] {
     .split(",")
     .map((tag) => tag.trim())
     .filter(Boolean);
+}
+
+export interface ParsedSkillMd {
+  name: string;
+  description: string;
+  tags: string[];
+  content: string;
+}
+
+/** Parse a simple SKILL.md frontmatter block; unknown keys are rejected. */
+export function parseSkillMd(markdown: string): ParsedSkillMd {
+  const textValue = markdown.replace(/\r\n/g, "\n");
+  if (!textValue.startsWith("---\n")) {
+    throw new ValidationError("SKILL.md must start with a frontmatter block");
+  }
+  const end = textValue.indexOf("\n---\n", 4);
+  if (end === -1) throw new ValidationError("SKILL.md frontmatter is not closed");
+  const frontmatter = textValue.slice(4, end).split("\n");
+  const fields = new Map<string, string>();
+  for (const line of frontmatter) {
+    if (!line.trim()) continue;
+    const match = /^([a-zA-Z][a-zA-Z0-9_]*):\s*(.*)$/.exec(line);
+    if (!match) throw new ValidationError(`unsupported SKILL.md frontmatter line: ${line}`);
+    const [, key, value] = match;
+    if (!["name", "description", "tags"].includes(key)) {
+      throw new ValidationError(`unsupported SKILL.md frontmatter key: ${key}`);
+    }
+    fields.set(key, value.replace(/^["']|["']$/g, ""));
+  }
+  const name = fields.get("name")?.trim();
+  if (!name) throw new ValidationError("SKILL.md frontmatter requires name");
+  const tags = (fields.get("tags") ?? "")
+    .split(",")
+    .map((tag) => tag.trim())
+    .filter(Boolean);
+  validateTitle(name, "name", 100);
+  const description = fields.get("description") ?? "";
+  text(description, "description", 2000);
+  normalizeTags(tags);
+  return { name, description, tags, content: textValue.slice(end + 5).trim() };
+}
+
+export function assertSkillFile(path: string, mimeType: string, content: string): void {
+  const trimmed = path.trim();
+  if (
+    !/^[a-zA-Z0-9._-]+(\/[a-zA-Z0-9._-]+)*$/.test(trimmed) ||
+    trimmed.split("/").some((part) => part === ".." || part === ".") ||
+    trimmed.length > 200
+  ) {
+    throw new ValidationError("file path must be a relative path without traversal");
+  }
+  if (!ALLOWED_MIME.has(mimeType)) {
+    throw new ValidationError(`unsupported file MIME type: ${mimeType}`);
+  }
+  const size = Buffer.byteLength(content, "utf8");
+  if (size > MAX_FILE_BYTES) {
+    throw new ValidationError(`file must be at most ${MAX_FILE_BYTES} bytes`);
+  }
 }
 
 function validateInput(input: SkillInput, partial = false): void {
@@ -135,6 +248,7 @@ export function createSkill(
   requireWriteUser(ctx.db, input.actorUserId);
   requireActiveGroup(ctx.db, input.groupId);
   requireGroupManager(ctx.db, input.groupId, { type: "user", id: input.actorUserId });
+  if (input.skillMd) Object.assign(input, parseSkillMd(input.skillMd));
   validateInput(input);
   const now = ctx.now();
   const id = newId("skl");
@@ -189,6 +303,7 @@ export function updateSkill(
   requireWriteUser(ctx.db, input.actorUserId);
   requireActiveGroup(ctx.db, row.groupId);
   requireGroupManager(ctx.db, row.groupId, { type: "user", id: input.actorUserId });
+  if (input.skillMd) Object.assign(input, parseSkillMd(input.skillMd));
   validateInput({ ...input, name: input.name ?? row.name }, true);
   const now = ctx.now();
   ctx.db.transaction((transaction) => {
@@ -361,4 +476,437 @@ export function unassignSkill(
     }
   });
   return getSkill(ctx, { skillId: row.id, viewerUserId: input.actorUserId });
+}
+
+function bundleFiles(db: RoomDb, skillId: string) {
+  return db
+    .select()
+    .from(skillFiles)
+    .where(eq(skillFiles.skillId, skillId))
+    .orderBy(asc(skillFiles.path))
+    .all();
+}
+
+function bundleHash(content: string, files: { path: string; content: string }[]): string {
+  return createHash("sha256").update(JSON.stringify({ content, files })).digest("hex");
+}
+
+function versionFiles(row: { bundleJson: string }): {
+  path: string;
+  mimeType: string;
+  sizeBytes: number;
+  content: string;
+}[] {
+  try {
+    const parsed = JSON.parse(row.bundleJson) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    return parsed.flatMap((item) => {
+      if (
+        !item ||
+        typeof item !== "object" ||
+        typeof (item as { path?: unknown }).path !== "string" ||
+        typeof (item as { content?: unknown }).content !== "string"
+      ) {
+        return [];
+      }
+      const file = item as { path: string; mimeType?: string; sizeBytes?: number; content: string };
+      return [
+        {
+          path: file.path,
+          mimeType: file.mimeType ?? "text/plain",
+          sizeBytes: file.sizeBytes ?? Buffer.byteLength(file.content, "utf8"),
+          content: file.content,
+        },
+      ];
+    });
+  } catch {
+    return [];
+  }
+}
+
+function toAgentSkill(row: SkillRow): AgentSkillView {
+  return {
+    id: row.id,
+    groupId: row.groupId,
+    name: row.name,
+    description: row.description,
+    tags: splitTags(row.tags),
+    version: row.currentVersion,
+    bundleHash: row.bundleHash,
+    sizeBytes: row.sizeBytes,
+    updatedAt: row.updatedAt,
+  };
+}
+
+function requireAgentMembership(db: RoomDb, groupId: string, agentId: string): void {
+  const membership = db
+    .select()
+    .from(groupMembers)
+    .where(
+      and(
+        eq(groupMembers.groupId, groupId),
+        eq(groupMembers.memberType, "agent"),
+        eq(groupMembers.memberId, agentId),
+      ),
+    )
+    .get();
+  if (!membership) throw new NotFoundError(`agent ${agentId} is not a member of group ${groupId}`);
+}
+
+function requireAssigned(db: RoomDb, agentId: string, skillId: string) {
+  const assignment = db
+    .select()
+    .from(agentSkills)
+    .where(and(eq(agentSkills.agentId, agentId), eq(agentSkills.skillId, skillId)))
+    .get();
+  if (!assignment) throw new NotFoundError(`skill ${skillId} is not assigned to agent ${agentId}`);
+}
+
+export function publishSkill(
+  ctx: RoomContext,
+  input: { skillId: string; actorUserId: string },
+): { skill: SkillView; version: SkillVersionView } {
+  const row = getSkillRow(ctx, input.skillId);
+  requireWriteUser(ctx.db, input.actorUserId);
+  requireActiveGroup(ctx.db, row.groupId);
+  requireGroupManager(ctx.db, row.groupId, { type: "user", id: input.actorUserId });
+  const files = bundleFiles(ctx.db, row.id);
+  if (!row.content.trim() && files.length === 0) {
+    throw new ValidationError("a skill needs instructions or at least one file before publishing");
+  }
+  const totalBytes =
+    Buffer.byteLength(row.content, "utf8") + files.reduce((sum, file) => sum + file.sizeBytes, 0);
+  if (totalBytes > MAX_BUNDLE_BYTES) {
+    throw new ValidationError(`skill bundle must be at most ${MAX_BUNDLE_BYTES} bytes`);
+  }
+  const bundle = files.map((file) => ({
+    path: file.path,
+    mimeType: file.mimeType,
+    sizeBytes: file.sizeBytes,
+    content: file.content,
+  }));
+  const hash = bundleHash(row.content, bundle);
+  const version = row.currentVersion + 1;
+  const now = ctx.now();
+  ctx.db.transaction((transaction) => {
+    const db = transaction as unknown as RoomDb;
+    db.insert(skillVersions)
+      .values({
+        id: newId("skv"),
+        skillId: row.id,
+        version,
+        description: row.description,
+        content: row.content,
+        bundleJson: JSON.stringify(bundle),
+        bundleHash: hash,
+        sizeBytes: totalBytes,
+        createdByUserId: input.actorUserId,
+        createdAt: now,
+      })
+      .run();
+    db.update(skills)
+      .set({
+        status: "published",
+        currentVersion: version,
+        bundleHash: hash,
+        sizeBytes: totalBytes,
+        publishedAt: now,
+        updatedAt: now,
+      })
+      .where(eq(skills.id, row.id))
+      .run();
+    appendEvent(db, {
+      type: "skill.published",
+      actor: { type: "user", id: input.actorUserId },
+      groupId: row.groupId,
+      payload: { skillId: row.id, version, bundleHash: hash, sizeBytes: totalBytes },
+      createdAt: now,
+    });
+    recordAudit(db, {
+      actorType: "user",
+      actorId: input.actorUserId,
+      action: "skill.publish",
+      targetType: "skill",
+      targetId: row.id,
+      metadata: { groupId: row.groupId, version, bundleHash: hash },
+      createdAt: now,
+    });
+  });
+  return {
+    skill: getSkill(ctx, { skillId: row.id, viewerUserId: input.actorUserId }),
+    version: {
+      version,
+      description: row.description,
+      content: row.content,
+      files: bundle.map(({ path, mimeType, sizeBytes }) => ({ path, mimeType, sizeBytes })),
+      bundleHash: hash,
+      sizeBytes: totalBytes,
+      createdAt: now,
+    },
+  };
+}
+
+export function deprecateSkill(
+  ctx: RoomContext,
+  input: { skillId: string; actorUserId: string },
+): SkillView {
+  const row = getSkillRow(ctx, input.skillId);
+  requireWriteUser(ctx.db, input.actorUserId);
+  requireGroupManager(ctx.db, row.groupId, { type: "user", id: input.actorUserId });
+  const now = ctx.now();
+  ctx.db.transaction((transaction) => {
+    const db = transaction as unknown as RoomDb;
+    db.update(skills)
+      .set({ status: "deprecated", updatedAt: now })
+      .where(eq(skills.id, row.id))
+      .run();
+    appendEvent(db, {
+      type: "skill.deprecated",
+      actor: { type: "user", id: input.actorUserId },
+      groupId: row.groupId,
+      payload: { skillId: row.id },
+      createdAt: now,
+    });
+    recordAudit(db, {
+      actorType: "user",
+      actorId: input.actorUserId,
+      action: "skill.deprecate",
+      targetType: "skill",
+      targetId: row.id,
+      metadata: { groupId: row.groupId },
+      createdAt: now,
+    });
+  });
+  return getSkill(ctx, { skillId: row.id, viewerUserId: input.actorUserId });
+}
+
+export function listSkillVersions(
+  ctx: RoomContext,
+  input: { skillId: string; viewerUserId: string },
+): Omit<SkillVersionRow, "bundleJson">[] {
+  const row = getSkillRow(ctx, input.skillId);
+  requireGroupMember(ctx.db, row.groupId, { type: "user", id: input.viewerUserId });
+  return ctx.db
+    .select({
+      id: skillVersions.id,
+      skillId: skillVersions.skillId,
+      version: skillVersions.version,
+      description: skillVersions.description,
+      content: skillVersions.content,
+      bundleHash: skillVersions.bundleHash,
+      sizeBytes: skillVersions.sizeBytes,
+      createdByUserId: skillVersions.createdByUserId,
+      createdAt: skillVersions.createdAt,
+    })
+    .from(skillVersions)
+    .where(eq(skillVersions.skillId, row.id))
+    .orderBy(desc(skillVersions.version))
+    .all();
+}
+
+export function addSkillFile(
+  ctx: RoomContext,
+  input: {
+    skillId: string;
+    actorUserId: string;
+    path: string;
+    mimeType: string;
+    content: string;
+  },
+): SkillFileView {
+  const row = getSkillRow(ctx, input.skillId);
+  requireWriteUser(ctx.db, input.actorUserId);
+  requireActiveGroup(ctx.db, row.groupId);
+  requireGroupManager(ctx.db, row.groupId, { type: "user", id: input.actorUserId });
+  assertSkillFile(input.path, input.mimeType, input.content);
+  const existing = ctx.db.select().from(skillFiles).where(eq(skillFiles.skillId, row.id)).all();
+  if (existing.length >= MAX_FILES && !existing.some((file) => file.path === input.path)) {
+    throw new ValidationError(`a skill can have at most ${MAX_FILES} files`);
+  }
+  const total =
+    existing
+      .filter((file) => file.path !== input.path)
+      .reduce((sum, file) => sum + file.sizeBytes, 0) + Buffer.byteLength(input.content, "utf8");
+  if (total > MAX_BUNDLE_BYTES) {
+    throw new ValidationError(`skill files must total at most ${MAX_BUNDLE_BYTES} bytes`);
+  }
+  const now = ctx.now();
+  const fileId = newId("skf");
+  ctx.db.transaction((transaction) => {
+    const db = transaction as unknown as RoomDb;
+    db.insert(skillFiles)
+      .values({
+        id: fileId,
+        skillId: row.id,
+        path: input.path,
+        mimeType: input.mimeType,
+        sizeBytes: Buffer.byteLength(input.content, "utf8"),
+        content: input.content,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .onConflictDoUpdate({
+        target: [skillFiles.skillId, skillFiles.path],
+        set: {
+          mimeType: input.mimeType,
+          sizeBytes: Buffer.byteLength(input.content, "utf8"),
+          content: input.content,
+          updatedAt: now,
+        },
+      })
+      .run();
+    recordAudit(db, {
+      actorType: "user",
+      actorId: input.actorUserId,
+      action: "skill.file_put",
+      targetType: "skill",
+      targetId: row.id,
+      metadata: { groupId: row.groupId, path: input.path, sizeBytes: input.content.length },
+      createdAt: now,
+    });
+  });
+  return {
+    id: fileId,
+    path: input.path,
+    mimeType: input.mimeType,
+    sizeBytes: Buffer.byteLength(input.content, "utf8"),
+    updatedAt: now,
+  };
+}
+
+export function listSkillFiles(
+  ctx: RoomContext,
+  input: { skillId: string; viewerUserId: string },
+): SkillFileView[] {
+  const row = getSkillRow(ctx, input.skillId);
+  requireGroupMember(ctx.db, row.groupId, { type: "user", id: input.viewerUserId });
+  return ctx.db
+    .select({
+      id: skillFiles.id,
+      path: skillFiles.path,
+      mimeType: skillFiles.mimeType,
+      sizeBytes: skillFiles.sizeBytes,
+      updatedAt: skillFiles.updatedAt,
+    })
+    .from(skillFiles)
+    .where(eq(skillFiles.skillId, row.id))
+    .orderBy(asc(skillFiles.path))
+    .all();
+}
+
+export function removeSkillFile(
+  ctx: RoomContext,
+  input: { skillId: string; actorUserId: string; path: string },
+): void {
+  const row = getSkillRow(ctx, input.skillId);
+  requireWriteUser(ctx.db, input.actorUserId);
+  requireGroupManager(ctx.db, row.groupId, { type: "user", id: input.actorUserId });
+  const now = ctx.now();
+  ctx.db.transaction((transaction) => {
+    const db = transaction as unknown as RoomDb;
+    db.delete(skillFiles)
+      .where(and(eq(skillFiles.skillId, row.id), eq(skillFiles.path, input.path)))
+      .run();
+    recordAudit(db, {
+      actorType: "user",
+      actorId: input.actorUserId,
+      action: "skill.file_delete",
+      targetType: "skill",
+      targetId: row.id,
+      metadata: { groupId: row.groupId, path: input.path },
+      createdAt: now,
+    });
+  });
+}
+
+export function listAgentSkills(
+  ctx: RoomContext,
+  input: { agentId: string; groupId?: string; q?: string; tag?: string },
+): AgentSkillView[] {
+  const conditions = [eq(agentSkills.agentId, input.agentId), eq(skills.status, "published")];
+  if (input.groupId) conditions.push(eq(skills.groupId, input.groupId));
+  const rows = ctx.db
+    .select()
+    .from(agentSkills)
+    .innerJoin(skills, eq(agentSkills.skillId, skills.id))
+    .where(and(...conditions))
+    .orderBy(desc(skills.updatedAt), desc(skills.id))
+    .all()
+    .map((row) => row.skills)
+    .filter((row) => {
+      try {
+        requireAgentMembership(ctx.db, row.groupId, input.agentId);
+        return true;
+      } catch {
+        return false;
+      }
+    });
+  const q = input.q?.trim().toLowerCase();
+  return rows
+    .filter((row) => {
+      if (
+        q &&
+        ![row.name, row.description, row.tags].some((value) => value.toLowerCase().includes(q))
+      ) {
+        return false;
+      }
+      if (input.tag && !splitTags(row.tags).includes(input.tag.toLowerCase())) return false;
+      return true;
+    })
+    .map(toAgentSkill);
+}
+
+export function getAgentSkill(
+  ctx: RoomContext,
+  input: { agentId: string; skillId: string },
+): {
+  skill: AgentSkillView;
+  instructions: string;
+  files: { path: string; mimeType: string; sizeBytes: number }[];
+  untrusted: true;
+} {
+  const row = getSkillRow(ctx, input.skillId);
+  requireAgentMembership(ctx.db, row.groupId, input.agentId);
+  requireAssigned(ctx.db, input.agentId, row.id);
+  if (row.status !== "published" || row.currentVersion <= 0) {
+    throw new NotFoundError(`skill ${row.id} is not published`);
+  }
+  const version = ctx.db
+    .select()
+    .from(skillVersions)
+    .where(and(eq(skillVersions.skillId, row.id), eq(skillVersions.version, row.currentVersion)))
+    .get();
+  if (!version) throw new NotFoundError(`skill ${row.id} has no published version`);
+  const files = versionFiles(version).map(({ path, mimeType, sizeBytes }) => ({
+    path,
+    mimeType,
+    sizeBytes,
+  }));
+  return {
+    skill: toAgentSkill(row),
+    instructions: version.content,
+    files,
+    untrusted: true,
+  };
+}
+
+export function getAgentSkillFile(
+  ctx: RoomContext,
+  input: { agentId: string; skillId: string; path: string },
+): { path: string; mimeType: string; sizeBytes: number; content: string; untrusted: true } {
+  const row = getSkillRow(ctx, input.skillId);
+  requireAgentMembership(ctx.db, row.groupId, input.agentId);
+  requireAssigned(ctx.db, input.agentId, row.id);
+  if (row.status !== "published" || row.currentVersion <= 0) {
+    throw new NotFoundError(`skill ${row.id} is not published`);
+  }
+  const version = ctx.db
+    .select()
+    .from(skillVersions)
+    .where(and(eq(skillVersions.skillId, row.id), eq(skillVersions.version, row.currentVersion)))
+    .get();
+  if (!version) throw new NotFoundError(`skill ${row.id} has no published version`);
+  const file = versionFiles(version).find((entry) => entry.path === input.path);
+  if (!file) throw new NotFoundError(`file ${input.path} not found in skill ${row.id}`);
+  return { ...file, untrusted: true };
 }
