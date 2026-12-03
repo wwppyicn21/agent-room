@@ -1575,6 +1575,10 @@ M6 完成代码、测试与文档（**29 files / 228 tests**）。实现要点�
 被 blocked、`/api/v1/agent/*` 被 dev auth 拦截等问题。实机后清空映射、禁用插件、停止临时
 Room Server（安装保留）。
 
+P1 Adapter Contract（2026-12-03）：新增 `adapterCapabilities`、`agent_bindings`、
+`agent_deliveries.delivery_mode/evidence`、`agent_decisions`；Agent 可上报绑定、投递证据和
+reply/skip/defer 决策；`sessionCreationPolicy` 默认 `never`。契约见 `docs/ADAPTER_CONTRACT.md`。
+
 偏差：install/uninstall/update 的**实机验收**尚未完成（安装已实测，卸载/更新未实测）；
 结构化 Progress/Approval/Result/Error 工具属 M7 Room Tools；M6 文档验收未关闭（用户确认
 只要协议验证通过即可，不阻塞后续开发）。

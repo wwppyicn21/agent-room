@@ -36,6 +36,8 @@ class FakeClient implements RoomClientLike {
     message: string;
     retryable: boolean;
   }[] = [];
+  bindings: { groupId: string; input: Record<string, unknown> }[] = [];
+  evidence: { deliveryId: string; evidence: string }[] = [];
   async connect(): Promise<void> {
     if (this.connectDelayMs > 0) {
       await new Promise((resolve) => setTimeout(resolve, this.connectDelayMs));
@@ -65,6 +67,17 @@ class FakeClient implements RoomClientLike {
   }
   confirmAck(): void {
     this.acks.shift()?.resolve();
+  }
+  async setBinding(groupId: string, input: Record<string, unknown>): Promise<unknown> {
+    this.bindings.push({ groupId, input });
+    return input;
+  }
+  async reportEvidence(
+    deliveryId: string,
+    input: { evidence: string; detail?: string },
+  ): Promise<unknown> {
+    this.evidence.push({ deliveryId, evidence: input.evidence });
+    return input;
   }
   async getGroupContext(
     groupId: string,
@@ -136,6 +149,7 @@ function makeHarness(
     defaultWorkspace?: string;
     defaultWorkspaceId?: string;
     autoMapNewGroups?: boolean;
+    sessionCreationPolicy?: "never" | "explicit";
     publicKey?: string;
     createSessionId?: string;
   } = {},
@@ -201,6 +215,9 @@ function makeHarness(
       ...(options.autoMapNewGroups === undefined
         ? {}
         : { autoMapNewGroups: options.autoMapNewGroups }),
+      ...(options.sessionCreationPolicy === undefined
+        ? {}
+        : { sessionCreationPolicy: options.sessionCreationPolicy }),
       ...(options.publicKey === undefined ? {} : { publicKey: options.publicKey }),
     },
     {
@@ -1125,7 +1142,12 @@ describe("DSH plugin turn recovery", () => {
 describe("P0 turn isolation and reply ACK", () => {
   it("creates and persists a session for an unmapped group in the default workspace", async () => {
     const temp = mkdtempSync(join(tmpdir(), "room-dsh-plugin-"));
-    const harness = makeHarness([], { temp, defaultWorkspace: "/tmp/workspace-a" });
+    const harness = makeHarness([], {
+        temp,
+        defaultWorkspace: "/tmp/workspace-a",
+        sessionCreationPolicy: "explicit",
+        autoMapNewGroups: true,
+      });
     await harness.bridge.start();
     await waitFor(() => harness.client.connected);
 
@@ -1138,7 +1160,12 @@ describe("P0 turn isolation and reply ACK", () => {
     ]);
     await harness.bridge.stop();
 
-    const restarted = makeHarness([], { temp, defaultWorkspace: "/tmp/workspace-a" });
+    const restarted = makeHarness([], {
+        temp,
+        defaultWorkspace: "/tmp/workspace-a",
+        sessionCreationPolicy: "explicit",
+        autoMapNewGroups: true,
+      });
     await restarted.bridge.start();
     await waitFor(() => restarted.client.connected);
     await restarted.deliver(messageEvent({ eventId: "evd_2", groupId: "grp_new" }));
@@ -1150,6 +1177,8 @@ describe("P0 turn isolation and reply ACK", () => {
   it("creates a session in the selected DSH workspace without an absolute path", async () => {
     const harness = makeHarness([], {
       defaultWorkspaceId: "61ec74e8-ad3d-40b4-85b4-4e88971ee985",
+      sessionCreationPolicy: "explicit",
+      autoMapNewGroups: true,
     });
     await harness.bridge.start();
     await waitFor(() => harness.client.connected);
@@ -1170,6 +1199,38 @@ describe("P0 turn isolation and reply ACK", () => {
     await harness.deliver(messageEvent({ groupId: "grp_unmapped" }));
     expect(harness.controller.create).not.toHaveBeenCalled();
     expect(harness.bridge.deliveryStore.state("evd_1")).toBe("failed");
+    await harness.bridge.stop();
+  });
+
+  it("never creates a session when the policy is not explicitly enabled", async () => {
+    const harness = makeHarness([], {
+      defaultWorkspace: "/tmp/workspace-a",
+      autoMapNewGroups: true,
+    });
+    await harness.bridge.start();
+    await waitFor(() => harness.client.connected);
+    await harness.deliver(messageEvent({ groupId: "grp_policy" }));
+    expect(harness.controller.create).not.toHaveBeenCalled();
+    expect(harness.bridge.deliveryStore.state("evd_1")).toBe("failed");
+    await harness.bridge.stop();
+  });
+
+  it("reports the bound mode and prompt acceptance evidence", async () => {
+    const harness = makeHarness([{ groupId: "grp_a", sessionId: "ses_a" }]);
+    await harness.bridge.start();
+    await waitFor(() => harness.client.connected);
+    expect(harness.client.bindings[0]).toMatchObject({
+      groupId: "grp_a",
+      input: { sessionRef: "ses_a", deliveryMode: "native_push", independentSession: false },
+    });
+    await harness.deliver(messageEvent({ groupId: "grp_a" }));
+    expect(harness.client.evidence[0]).toMatchObject({
+      deliveryId: "evd_1",
+      evidence: "accepted",
+    });
+    expect(harness.client.evidence.map((item) => item.evidence)).not.toContain(
+      "transcript_confirmed",
+    );
     await harness.bridge.stop();
   });
 

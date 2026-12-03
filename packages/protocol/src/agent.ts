@@ -46,6 +46,84 @@ export function buildAgentChallengeString(fields: AgentChallengeFields): string 
   ].join("\n");
 }
 
+/**
+ * P1 adapter contract. A capability document describes what an adapter can do
+ * in theory; the actual Session binding and per-delivery evidence are tracked
+ * separately so an ACK can never be mistaken for a native transcript write.
+ */
+export const ADAPTER_DELIVERY_MODES = [
+  "native_push",
+  "nudge",
+  "independent_session",
+  "pull_only",
+] as const;
+export const adapterDeliveryModeSchema = z.enum(ADAPTER_DELIVERY_MODES);
+export type AdapterDeliveryMode = z.infer<typeof adapterDeliveryModeSchema>;
+
+export const DELIVERY_EVIDENCE_STATES = [
+  "submitted",
+  "accepted",
+  "transcript_confirmed",
+  "unverified",
+  "failed",
+] as const;
+export const deliveryEvidenceSchema = z.enum(DELIVERY_EVIDENCE_STATES);
+export type DeliveryEvidence = z.infer<typeof deliveryEvidenceSchema>;
+
+export const RESPONSE_DECISIONS = ["reply", "skip", "defer"] as const;
+export const responseDecisionSchema = z.enum(RESPONSE_DECISIONS);
+export type ResponseDecision = z.infer<typeof responseDecisionSchema>;
+
+export const adapterCapabilitiesSchema = z
+  .object({
+    attachExistingSession: z.boolean().default(false),
+    createSession: z.boolean().default(false),
+    sendMessage: z.boolean().default(false),
+    streamEvents: z.boolean().default(false),
+    readHistory: z.boolean().default(false),
+    interrupt: z.boolean().default(false),
+    resumeSession: z.boolean().default(false),
+    deliveryModes: z.array(adapterDeliveryModeSchema).default([]),
+  })
+  .strict();
+export type AdapterCapabilities = z.infer<typeof adapterCapabilitiesSchema>;
+export type AdapterCapabilitiesInput = z.input<typeof adapterCapabilitiesSchema>;
+
+export const EMPTY_ADAPTER_CAPABILITIES: AdapterCapabilities = {
+  attachExistingSession: false,
+  createSession: false,
+  sendMessage: false,
+  streamEvents: false,
+  readHistory: false,
+  interrupt: false,
+  resumeSession: false,
+  deliveryModes: [],
+};
+
+export const agentBindingBodySchema = z.object({
+  /** Stable reference to the host-native session; never a token or private key. */
+  sessionRef: z.string().trim().min(1).max(200),
+  deliveryMode: adapterDeliveryModeSchema,
+  /** True when the adapter created this session itself (never a native session). */
+  independentSession: z.boolean().default(false),
+});
+export type AgentBindingBody = z.infer<typeof agentBindingBodySchema>;
+
+export const deliveryEvidenceBodySchema = z.object({
+  evidence: z.enum(["accepted", "transcript_confirmed", "unverified", "failed"]),
+  detail: z.string().trim().max(500).optional(),
+});
+export type DeliveryEvidenceBody = z.infer<typeof deliveryEvidenceBodySchema>;
+
+export const agentDecisionBodySchema = z.object({
+  decision: responseDecisionSchema,
+  reasonCode: z.string().trim().min(1).max(80),
+  reason: z.string().trim().max(500).optional(),
+  /** Only meaningful for defer; the server stores it but does not wake yet. */
+  wakeAfter: z.string().datetime().optional(),
+});
+export type AgentDecisionBody = z.infer<typeof agentDecisionBodySchema>;
+
 export const agentChallengeRequestSchema = z.object({
   /** Fingerprint of the registered Ed25519 public key (SPKI DER, SHA-256 hex). */
   fingerprint: z.string().trim().min(16).max(128),
@@ -85,6 +163,7 @@ export const agentConnectResponseSchema = z.object({
     displayName: z.string(),
     runtime: z.string(),
     capabilities: z.array(z.string()),
+    adapterCapabilities: adapterCapabilitiesSchema.optional(),
   }),
 });
 export type AgentConnectResponse = z.infer<typeof agentConnectResponseSchema>;
@@ -122,6 +201,7 @@ export const agentServerMessageSchema = z.discriminatedUnion("type", [
       displayName: z.string(),
       runtime: z.string(),
       capabilities: z.array(z.string()),
+      adapterCapabilities: adapterCapabilitiesSchema.optional(),
     }),
     outstanding: z.number().int().nonnegative(),
     outstandingCommands: z.number().int().nonnegative().optional(),
@@ -141,6 +221,8 @@ export const agentServerMessageSchema = z.discriminatedUnion("type", [
       taskId: z.string().nullable(),
       payload: z.record(z.string(), z.unknown()),
       context: agentDeliveryContextSchema.optional(),
+      deliveryMode: adapterDeliveryModeSchema.nullable().optional(),
+      evidence: deliveryEvidenceSchema.optional(),
     }),
   }),
   z.object({

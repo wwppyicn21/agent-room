@@ -1,6 +1,6 @@
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
-import { rbacRoleSchema } from "@room/protocol";
+import { adapterCapabilitiesSchema, rbacRoleSchema } from "@room/protocol";
 import type { AgentHub } from "../modules/agentHub.js";
 import {
   addAgentKey,
@@ -42,6 +42,7 @@ const registerAgentBodySchema = z.object({
   runtime: z.string().trim().min(1).max(60),
   model: z.string().trim().max(120).optional(),
   capabilities: z.array(z.string().trim().min(1).max(60)).max(50).optional(),
+  adapterCapabilities: adapterCapabilitiesSchema.optional(),
   publicKey: z.string().min(32).max(4096),
 });
 
@@ -149,6 +150,7 @@ export function registerHttpRoutes(app: FastifyInstance, deps: HttpRouteDependen
       runtime: body.runtime,
       model: body.model ?? null,
       capabilities: body.capabilities,
+      adapterCapabilities: body.adapterCapabilities,
       publicKey: body.publicKey,
       actorUserId: principal.userId,
     });

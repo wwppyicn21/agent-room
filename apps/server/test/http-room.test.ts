@@ -865,4 +865,62 @@ describe("M5 review fix 3 REST revocation", () => {
     });
     expect(denied.statusCode).toBe(403);
   });
+
+  it("exposes the P1 binding, evidence and decision contract to an Agent", async () => {
+    const { app, ctx, owner } = await setup();
+    const group = await app.inject({
+      method: "POST",
+      url: "/api/v1/groups",
+      headers: { "x-dev-user-id": owner },
+      payload: { name: "contract" },
+    });
+    const groupId = group.json().group.id;
+    const agentId = registerAgent(ctx, {
+      displayName: "native",
+      runtime: "dsh",
+      actorUserId: owner,
+      adapterCapabilities: {
+        attachExistingSession: true,
+        sendMessage: true,
+        deliveryModes: ["native_push"],
+      },
+    }).id;
+    addMember(ctx, { groupId, actorUserId: owner, memberType: "agent", memberId: agentId });
+    const token = agentToken(ctx, agentId);
+
+    const binding = await app.inject({
+      method: "PUT",
+      url: `/api/v1/agent/groups/${groupId}/binding`,
+      headers: { authorization: `Bearer ${token}` },
+      payload: { sessionRef: "session-native", deliveryMode: "native_push" },
+    });
+    expect(binding.statusCode).toBe(200);
+    expect(binding.json().binding).toMatchObject({ sessionRef: "session-native" });
+
+    const message = await app.inject({
+      method: "POST",
+      url: `/api/v1/groups/${groupId}/messages`,
+      headers: { "x-dev-user-id": owner },
+      payload: { content: "decide me" },
+    });
+    const messageId = message.json().message.id;
+    const decided = await app.inject({
+      method: "POST",
+      url: `/api/v1/agent/groups/${groupId}/messages/${messageId}/decision`,
+      headers: { authorization: `Bearer ${token}` },
+      payload: { decision: "skip", reasonCode: "not_relevant" },
+    });
+    expect(decided.statusCode).toBe(200);
+    expect(decided.json().decision).toMatchObject({
+      decision: "skip",
+      reasonCode: "not_relevant",
+    });
+
+    const listed = await app.inject({
+      method: "GET",
+      url: `/api/v1/groups/${groupId}/decisions`,
+      headers: { "x-dev-user-id": owner },
+    });
+    expect(listed.json().decisions).toHaveLength(1);
+  });
 });

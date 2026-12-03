@@ -1,5 +1,6 @@
 import { and, desc, eq, notInArray, sql } from "drizzle-orm";
 import {
+  agentBindings,
   agents,
   groupMembers,
   type GroupMemberRow,
@@ -338,6 +339,11 @@ export function removeMember(
         now,
       });
       revokeGroupAgentDeliveries(db, { agentId: input.memberId, groupId: input.groupId });
+      db.delete(agentBindings)
+        .where(
+          and(eq(agentBindings.agentId, input.memberId), eq(agentBindings.groupId, input.groupId)),
+        )
+        .run();
     }
     appendEvent(db, {
       type: "group.member_removed",

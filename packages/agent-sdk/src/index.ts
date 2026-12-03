@@ -26,6 +26,8 @@ export interface AgentEvent {
   taskId: string | null;
   payload: Record<string, unknown>;
   context?: AgentDeliveryContext;
+  deliveryMode?: string | null;
+  evidence?: string | null;
 }
 
 export interface AgentSessionInfo {
@@ -41,7 +43,9 @@ export interface AgentSessionInfo {
  * `reply` posts a public message, `skip` consumes the delivery without one.
  */
 export type ParticipationResult =
-  { action: "reply"; text: string } | { action: "skip"; reason?: string };
+  | { action: "reply"; text: string }
+  | { action: "skip"; reason?: string; reasonCode?: string }
+  | { action: "defer"; reason?: string; reasonCode?: string; wakeAfter?: string };
 
 export interface AgentClientOptions {
   baseUrl: string;
@@ -59,6 +63,16 @@ export interface AgentClientOptions {
     event: AgentEvent,
     context: { deliveryId: string; attempt: number },
   ) => void | ParticipationResult | Promise<void | ParticipationResult>;
+  /**
+   * Observe the structured decision for a delivery. Reply/skip/defer are
+   * reported separately from the ACK so the Room server can record a decision
+   * without inventing a public message.
+   */
+  onDecision?: (
+    event: AgentEvent,
+    decision: ParticipationResult,
+    context: { deliveryId: string },
+  ) => void | Promise<void>;
   /**
    * Acknowledge deliveries after the handler resolves (default true). Automatic
    * replies are acknowledged only after the server confirms `message.sent` for
@@ -278,13 +292,88 @@ export class AgentClient {
   }
 
   private async getJson(path: string): Promise<Record<string, unknown>> {
+    return this.requestJson(path, { method: "GET" });
+  }
+
+  private async requestJson(
+    path: string,
+    init: { method: string; body?: unknown },
+  ): Promise<Record<string, unknown>> {
     if (!this.token) throw new Error("connect() first");
     const base = this.options.baseUrl.replace(/\/+$/, "");
+    const headers: Record<string, string> = { authorization: `Bearer ${this.token}` };
+    if (init.body !== undefined) headers["content-type"] = "application/json";
     const response = await this.fetchImpl(`${base}${path}`, {
-      headers: { authorization: `Bearer ${this.token}` },
+      method: init.method,
+      headers,
+      body: init.body === undefined ? undefined : JSON.stringify(init.body),
     });
-    if (!response.ok) throw new Error(`request failed (${response.status})`);
+    if (!response.ok) {
+      let detail = "";
+      try {
+        detail = JSON.stringify(await response.json());
+      } catch {
+        detail = "";
+      }
+      throw new Error(`request failed (${response.status})${detail ? `: ${detail}` : ""}`);
+    }
+    if (response.status === 204) return {};
     return (await response.json()) as Record<string, unknown>;
+  }
+
+  /** Bind this Agent's native (or explicitly independent) session to a group. */
+  async setBinding(
+    groupId: string,
+    input: { sessionRef: string; deliveryMode: string; independentSession?: boolean },
+  ): Promise<Record<string, unknown>> {
+    const body = await this.requestJson(
+      `/api/v1/agent/groups/${encodeURIComponent(groupId)}/binding`,
+      { method: "PUT", body: input },
+    );
+    return (body.binding as Record<string, unknown>) ?? {};
+  }
+
+  async listBindings(): Promise<Array<Record<string, unknown>>> {
+    const body = await this.requestJson("/api/v1/agent/bindings", { method: "GET" });
+    return (body.bindings as Array<Record<string, unknown>>) ?? [];
+  }
+
+  async deleteBinding(groupId: string): Promise<void> {
+    await this.requestJson(`/api/v1/agent/groups/${encodeURIComponent(groupId)}/binding`, {
+      method: "DELETE",
+    });
+  }
+
+  /** Report delivery evidence; this never changes the ACK status on its own. */
+  async reportEvidence(
+    deliveryId: string,
+    input: {
+      evidence: "accepted" | "transcript_confirmed" | "unverified" | "failed";
+      detail?: string;
+    },
+  ): Promise<Record<string, unknown>> {
+    return this.requestJson(`/api/v1/agent/deliveries/${encodeURIComponent(deliveryId)}/evidence`, {
+      method: "POST",
+      body: input,
+    });
+  }
+
+  /** Record a structured reply/skip/defer decision for one delivered message. */
+  async sendDecision(
+    groupId: string,
+    messageId: string,
+    input: {
+      decision: "reply" | "skip" | "defer";
+      reasonCode: string;
+      reason?: string;
+      wakeAfter?: string;
+    },
+  ): Promise<Record<string, unknown>> {
+    const body = await this.requestJson(
+      `/api/v1/agent/groups/${encodeURIComponent(groupId)}/messages/${encodeURIComponent(messageId)}/decision`,
+      { method: "POST", body: input },
+    );
+    return (body.decision as Record<string, unknown>) ?? {};
   }
 
   /**
@@ -509,6 +598,13 @@ export class AgentClient {
     this.deliveryAttempts.set(deliveryId, attempt);
     try {
       const result = await handler(frame.event as AgentEvent, { deliveryId, attempt });
+      if (result) {
+        try {
+          await this.options.onDecision?.(frame.event as AgentEvent, result, { deliveryId });
+        } catch {
+          // A decision record must never block the message/reply flow.
+        }
+      }
       if (result && result.action === "reply" && result.text.trim()) {
         const clientMessageId = `sdk-reply-${deliveryId}`;
         if (this.pendingReplies.has(clientMessageId)) {

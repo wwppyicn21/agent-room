@@ -31,8 +31,14 @@ export const Config = z.object({
   defaultWorkspace: z.string().default("").volatile(),
   /** DSH workspace id used to create a Session when a new group first speaks. */
   defaultWorkspaceId: z.string().default("").volatile(),
-  /** Create and persist a mapping on the first message of an unmapped group. */
-  autoMapNewGroups: z.boolean().default(true).volatile(),
+  /**
+   * Whether a Session may be created for an unmapped group. "never" is the
+   * default: the adapter must attach an existing host Session unless the user
+   * explicitly opts in to creating an independent Session.
+   */
+  sessionCreationPolicy: z.string().default("never").volatile(),
+  /** Create and persist an independent Session for an unmapped group. */
+  autoMapNewGroups: z.boolean().default(false).volatile(),
   /** Hard cap for one Room reply. */
   maxReplyChars: z.number().step(1).min(200).max(100_000).default(8_000),
   /** How long to wait for a turn to end before forgetting its pending reply. */
@@ -52,6 +58,7 @@ export type PluginConfig = {
   publicKey: string;
   defaultWorkspace: string;
   defaultWorkspaceId: string;
+  sessionCreationPolicy: "never" | "explicit";
   autoMapNewGroups: boolean;
   maxReplyChars: number;
   turnTimeoutMs: number;
@@ -91,7 +98,9 @@ export function resolvePluginConfig(config: Partial<PluginConfig>): PluginConfig
     defaultWorkspaceId: (
       unwrap(source.defaultWorkspaceId as string | { get(): string } | undefined) ?? ""
     ).trim(),
-    autoMapNewGroups: config.autoMapNewGroups ?? true,
+    sessionCreationPolicy:
+      config.sessionCreationPolicy === "explicit" ? "explicit" : "never",
+    autoMapNewGroups: config.autoMapNewGroups ?? false,
     groups: groups.map((group) => ({
       groupId: group.groupId,
       sessionId: group.sessionId,

@@ -44,18 +44,21 @@ Room URL 变化时自动重连）。其余字段仍通过 profile patch / 配置
 | `publicKey`          | 空                      | 只读公钥（插件启动时写入；用于在 Room 注册）                                                |
 | `defaultWorkspaceId` | 空                      | 自动映射时传给 `sessionController.create({ workspaceId })` 的 DSH 工作区 id；设置页下拉选择 |
 | `defaultWorkspace`   | 空                      | 兼容旧配置的绝对路径；`defaultWorkspaceId` 为空时才回退到 `{ cwd }`                         |
-| `autoMapNewGroups`   | `true`                  | 未映射 Group 的首条消息自动创建并持久化映射                                                 |
+| `sessionCreationPolicy` | `never`              | 默认只绑定已有 Session；`explicit` 才允许创建独立 Session                                   |
+| `autoMapNewGroups`   | `false`                 | 与 `sessionCreationPolicy=explicit` 同时启用时，为未映射 Group 创建独立 Session 并持久化映射 |
 | `maxReplyChars`      | `8000`                  | 单条 Room 回复上限                                                                          |
 | `turnTimeoutMs`      | `900000`                | 等待一轮结束的上限                                                                          |
 | `replyPrefix`        | 空                      | 回复前缀（迁移期可选）                                                                      |
 
 映射规则：
 
-- 每个 Room Group 必须有显式映射，或满足自动映射条件（`autoMapNewGroups=true` 且
-  `defaultWorkspaceId` 或 `defaultWorkspace` 非空）；自动映射会把
+- 默认只绑定已有原生 Session（`sessionCreationPolicy=never`），新建 Group 不会创建 Session；
+- 只有用户显式设置 `sessionCreationPolicy=explicit`、`autoMapNewGroups=true` 且
+  `defaultWorkspaceId` 或 `defaultWorkspace` 非空时，才允许自动创建独立 Session；自动映射会把
   `{ groupId, sessionId, label: "auto" }` 持久化到
   `deliveries.json` 的 `mappings`，重启后仍有效；
-- 同一个 Session 不能绑定多个 Group；自动创建 Session 时不传 `sessionId`，由 DSH 生成；
+- 同一个 Session 不能绑定多个 Group；自动创建的独立 Session 明确标记为
+  `deliveryMode=independent_session`，不能冒充原生 Session；
 - 显式映射的 Session 不存在时插件只告警并把 Delivery 标记为 failed，**不创建或猜测**；
   自动映射创建失败时 Delivery 标记 failed，不会反复重试建会话；
 - 映射目标必须是**未归档** Session：归档 Session 的 Agent 不执行 Prompt，`agent/pre-step`
@@ -151,15 +154,28 @@ Room event.deliver (message.created)
   背景与 `lastSeenSeq` 只在 Prompt 被 DSH 接受后持久化；重启后 `backgroundVersion` 一致则不重发背景；
 - 失败上报：插件遇到不可恢复错误时调用 SDK `failDelivery(deliveryId, {code, message, retryable})`；
   可重试错误由服务端放回 pending，终态错误标记 failed，不再靠 `event.ack` 静默吞掉；
-- Session 失效：映射的 Session 不存在时，如果启用了 `autoMapNewGroups` 且配置了默认工作区，
-  插件会创建新 Session、`contextEpoch+1`、清空 `backgroundVersion`、写入 handoff，并在下一条投递
-  时重新注入带 handoff 的背景；
+- Session 失效：映射的 Session 不存在时，只有 `sessionCreationPolicy=explicit` 且启用了
+  `autoMapNewGroups`、配置了默认工作区，插件才会创建新 Session、`contextEpoch+1`、清空
+  `backgroundVersion`、写入 handoff，并在下一条投递时重新注入带 handoff 的背景；否则投递失败；
 - 保留期：`deliveryRetentionDays`（默认 30）只清理已终态记录；`pending` / `processing` /
   `awaiting_response` 永不清理；加载时执行清理；prune 只要删除了任意 delivery 或 turn 就
   必须原子提交（即使同一 eventId 的 turn 因未终态而保留），删除与保留在同一次写入中生效。
 
 语义是 at-least-once + 幂等副作用，不承诺 exactly-once。Socket 断开时按 0.5s–30s
 指数退避重连；每次 `hello` 后 SDK 会重投未 ack 的 Delivery 并调用 `onRecover`。
+
+## 4.4 能力、绑定与投递证据（P1）
+
+- 插件在连接成功后通过 `PUT /api/v1/agent/groups/:groupId/binding` 上报实际绑定：
+  显式映射为 `native_push`，自动创建的会话为 `independent_session`；
+- 服务端校验 Agent 注册时的 `adapterCapabilities`；普通 ACK 只代表消息被接收，
+  不等于 `transcript_confirmed`。插件在 Prompt 被接受后上报 `accepted`，并用
+  `sessionQuery.readSession()` 按 `requestId` 验证 user/message 已进入 Session 后再上报
+  `transcript_confirmed`；
+- 结构化决策通过 `POST /api/v1/agent/groups/:groupId/messages/:messageId/decision`
+  上报 `reply` / `skip` / `defer`；skip/defer 不生成群聊消息；
+- DSH 的原生会话能力是 `attachExistingSession + sendMessage + streamEvents +
+  readHistory + native_push`；独立创建的会话只声明 `independent_session`。
 
 ## 5. 状态与日志
 
@@ -172,7 +188,7 @@ Room event.deliver (message.created)
 ## 6. 范围与边界
 
 已实现：安装/卸载/更新所需的 bundle 结构、显式配置、Agent 身份、认证连接、重连、
-显式 Group→Session 映射、Session 不自动创建、Group/Thread/Task context 透传、
+显式 Group→Session 映射、默认不创建 Session（显式授权才创建独立 Session）、Group/Thread/Task context 透传、
 message/reply/skip/cancel、Delivery 持久化幂等、恢复、状态与日志。
 
 未在 M6 实现（按 ROADMAP 属 M7 Room Tools / M8 UI）：

@@ -8,7 +8,7 @@ import {
   groupMembers,
   threads,
 } from "@room/database";
-import { newId } from "@room/protocol";
+import { newId, type AdapterDeliveryMode } from "@room/protocol";
 import { type EventType, eventPayloadSchema } from "@room/protocol";
 import type { RoomContext, RoomDb } from "./context.js";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "./errors.js";
@@ -63,7 +63,12 @@ export function appendEvent(db: RoomDb, input: AppendEventInput): EventRow {
 
 export function enqueueDelivery(
   db: RoomDb,
-  input: { agentId: string; eventId: string; createdAt: number },
+  input: {
+    agentId: string;
+    eventId: string;
+    createdAt: number;
+    deliveryMode?: AdapterDeliveryMode | null;
+  },
 ): AgentDeliveryRow {
   const id = newId("evd");
   db.insert(agentDeliveries)
@@ -73,6 +78,7 @@ export function enqueueDelivery(
       eventId: input.eventId,
       status: "pending",
       attempts: 0,
+      deliveryMode: input.deliveryMode ?? null,
       createdAt: input.createdAt,
     })
     .onConflictDoNothing()

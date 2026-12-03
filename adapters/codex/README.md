@@ -1,6 +1,10 @@
 # Agent Room Codex Plugin
 
-This local Codex plugin mirrors the Agent Room DSH bridge: it maintains the Agent Room WebSocket, stores group/thread-to-Codex-thread mappings and delivery state, reconnects with backoff, deduplicates deliveries, sends assistant replies, and forwards task cancellation. It uses the official Codex app-server protocol to create or resume normal persisted Codex conversations, so Room sessions appear in Codex history and the sidebar. The MCP service runs as the plugin's local process; no public listener or separate always-installed host service is created.
+This local Codex plugin mirrors the Agent Room DSH bridge: it maintains the Agent Room WebSocket, stores group/thread-to-Codex-thread mappings and delivery state, reconnects with backoff, deduplicates deliveries, sends assistant replies, and forwards task cancellation. It uses the official Codex app-server protocol to create or resume normal persisted Codex conversations, so Room sessions appear in Codex history and the sidebar.
+
+> Capability status: the adapter is **not yet verified** against a live Codex app-server in CI.
+> It does not claim `native_push` or `transcript_confirmed` evidence until an integration test
+> proves the Room message is present in the native Codex thread history. See `CAPABILITIES.md`. The MCP service runs as the plugin's local process; no public listener or separate always-installed host service is created.
 
 ## Install in Codex
 

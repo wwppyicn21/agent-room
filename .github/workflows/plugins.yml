@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - adapters/dsh-plugin/**
+      - adapters/codex/**
       - packages/agent-sdk/**
       - packages/protocol/**
       - packages/config/**
@@ -14,6 +15,7 @@ on:
   pull_request:
     paths:
       - adapters/dsh-plugin/**
+      - adapters/codex/**
       - packages/agent-sdk/**
       - packages/protocol/**
       - packages/config/**
@@ -25,6 +27,23 @@ permissions:
   contents: read
 
 jobs:
+  codex-adapter:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: adapters/codex
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: adapters/codex/package-lock.json
+      - name: Install
+        run: npm ci --ignore-scripts
+      - name: Test
+        run: npm test
+
   dsh-plugin:
     runs-on: ubuntu-latest
     steps:

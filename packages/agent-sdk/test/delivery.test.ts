@@ -422,6 +422,21 @@ describe("agent sdk delivery handling", () => {
     expect(ackFrames(socket)).toHaveLength(1);
   });
 
+  it("exposes skip and defer decisions without sending a public message", async () => {
+    const decisions: ParticipationResult[] = [];
+    const { socket } = await openClient(
+      () => ({ action: "defer", reason: "waiting for data", reasonCode: "wait_for_data" }),
+      { onDecision: (_event, decision) => decisions.push(decision) },
+    );
+    socket.emit(eventFrame());
+    await flush();
+    expect(decisions).toEqual([
+      { action: "defer", reason: "waiting for data", reasonCode: "wait_for_data" },
+    ]);
+    expect(socket.frames().filter((frame) => frame.type === "message.send")).toHaveLength(0);
+    expect(ackFrames(socket)).toHaveLength(1);
+  });
+
   it("passes the delivery id and increments attempts on redelivery", async () => {
     const seen: { deliveryId: string; attempt: number }[] = [];
     const { socket } = await openClient((_event, context) => {

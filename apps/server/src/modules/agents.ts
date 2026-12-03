@@ -7,8 +7,13 @@ import {
   agentSessions,
   groupMembers,
 } from "@room/database";
-import { newId } from "@room/protocol";
-import { agentCapabilitiesSchema } from "@room/protocol";
+import {
+  EMPTY_ADAPTER_CAPABILITIES,
+  adapterCapabilitiesSchema,
+  agentCapabilitiesSchema,
+  newId,
+  type AdapterCapabilitiesInput,
+} from "@room/protocol";
 import type { RoomContext, RoomDb } from "./context.js";
 import { recordAudit } from "./audit.js";
 import { ConflictError, NotFoundError, ValidationError, isUniqueViolation } from "./errors.js";
@@ -28,6 +33,7 @@ export function registerAgent(
     runtime: string;
     model?: string | null;
     capabilities?: string[];
+    adapterCapabilities?: AdapterCapabilitiesInput;
     hostId?: string | null;
     actorUserId: string;
   },
@@ -36,6 +42,9 @@ export function registerAgent(
   const displayName = validateTitle(input.displayName, "displayName", 120);
   const runtime = validateTitle(input.runtime, "runtime", 60);
   const capabilities = agentCapabilitiesSchema.parse(input.capabilities ?? []);
+  const adapterCapabilities = input.adapterCapabilities
+    ? adapterCapabilitiesSchema.parse(input.adapterCapabilities)
+    : EMPTY_ADAPTER_CAPABILITIES;
   const now = ctx.now();
   const id = newId("agt");
   return ctx.db.transaction((transaction) => {
@@ -48,6 +57,7 @@ export function registerAgent(
         runtime,
         model: input.model ?? null,
         capabilities: JSON.stringify(capabilities),
+        adapterCapabilities: JSON.stringify(adapterCapabilities),
         status: "offline",
         createdAt: now,
         updatedAt: now,
@@ -322,6 +332,7 @@ export function registerAgentWithKey(
     runtime: string;
     model?: string | null;
     capabilities?: string[];
+    adapterCapabilities?: AdapterCapabilitiesInput;
     hostId?: string | null;
     publicKey: string;
     actorUserId: string;
@@ -331,6 +342,9 @@ export function registerAgentWithKey(
   const displayName = validateTitle(input.displayName, "displayName", 120);
   const runtime = validateTitle(input.runtime, "runtime", 60);
   const capabilities = agentCapabilitiesSchema.parse(input.capabilities ?? []);
+  const adapterCapabilities = input.adapterCapabilities
+    ? adapterCapabilitiesSchema.parse(input.adapterCapabilities)
+    : EMPTY_ADAPTER_CAPABILITIES;
   const normalized = normalizeEd25519PublicKey(input.publicKey);
   const now = ctx.now();
   const agentId = newId("agt");
@@ -346,6 +360,7 @@ export function registerAgentWithKey(
           runtime,
           model: input.model ?? null,
           capabilities: JSON.stringify(capabilities),
+          adapterCapabilities: JSON.stringify(adapterCapabilities),
           status: "offline",
           createdAt: now,
           updatedAt: now,

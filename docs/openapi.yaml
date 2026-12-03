@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Agent Room API
-  version: 0.7.0
+  version: 0.8.0
   description: |
     M5 surface: groups, messages, threads, tasks, approvals and events.
     M8 server prerequisite: one-time tickets for the browser realtime WebSocket
@@ -983,6 +983,123 @@ paths:
         "200": { description: Events }
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
+  /api/v1/agent/bindings:
+    get:
+      summary: List the authenticated Agent's Session bindings
+      security: [{ agentBearer: [] }]
+      responses:
+        "200":
+          description: Agent bindings
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [bindings]
+                properties:
+                  bindings:
+                    type: array
+                    items:
+                      type: object
+                      required: [groupId, sessionRef, deliveryMode, independentSession]
+                      properties:
+                        groupId: { type: string }
+                        sessionRef: { type: string }
+                        deliveryMode:
+                          type: string
+                          enum: [native_push, nudge, independent_session, pull_only]
+                        independentSession: { type: boolean }
+  /api/v1/agent/groups/{groupId}/binding:
+    parameters:
+      - $ref: "#/components/parameters/groupId"
+    put:
+      summary: Record the Session binding the adapter actually resolved
+      security: [{ agentBearer: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [sessionRef, deliveryMode]
+              properties:
+                sessionRef: { type: string, maxLength: 200 }
+                deliveryMode:
+                  type: string
+                  enum: [native_push, nudge, independent_session, pull_only]
+                independentSession: { type: boolean, default: false }
+      responses:
+        "200": { description: Binding stored }
+        "400": { description: Capability document does not allow this mode }
+    delete:
+      summary: Remove the Agent's binding for one group
+      security: [{ agentBearer: [] }]
+      responses:
+        "204": { description: Binding removed }
+  /api/v1/agent/deliveries/{deliveryId}/evidence:
+    post:
+      summary: Report delivery evidence without changing the ACK status
+      security: [{ agentBearer: [] }]
+      parameters:
+        - name: deliveryId
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [evidence]
+              properties:
+                evidence:
+                  type: string
+                  enum: [accepted, transcript_confirmed, unverified, failed]
+                detail: { type: string, maxLength: 500 }
+      responses:
+        "200": { description: Evidence updated }
+        "409": { description: Evidence is terminal or moves backwards }
+  /api/v1/agent/groups/{groupId}/messages/{messageId}/decision:
+    post:
+      summary: Record a structured reply, skip or defer decision
+      security: [{ agentBearer: [] }]
+      parameters:
+        - $ref: "#/components/parameters/groupId"
+        - name: messageId
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [decision, reasonCode]
+              properties:
+                decision: { type: string, enum: [reply, skip, defer] }
+                reasonCode: { type: string, maxLength: 80 }
+                reason: { type: string, maxLength: 500 }
+                wakeAfter: { type: string, format: date-time }
+      responses:
+        "200": { description: Decision recorded; no group message is created }
+        "409": { description: A different decision already exists }
+  /api/v1/agent/groups/{groupId}/decisions:
+    parameters:
+      - $ref: "#/components/parameters/groupId"
+    get:
+      summary: List decisions recorded by the authenticated Agent
+      security: [{ agentBearer: [] }]
+      responses:
+        "200": { description: Decisions }
+  /api/v1/groups/{groupId}/decisions:
+    parameters:
+      - $ref: "#/components/parameters/groupId"
+    get:
+      summary: List decisions visible to a group manager
+      responses:
+        "200": { description: Decisions }
+        "403": { description: Manager access required }
   /api/v1/agent/tasks:
     get:
       summary: Tasks assigned to the authenticated Agent (recovery)

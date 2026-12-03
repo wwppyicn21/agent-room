@@ -68,7 +68,21 @@ import {
 import { liveSessionAgentIds, requireAgentSession } from "../modules/agentAuth.js";
 import { UnauthorizedError, ValidationError } from "../modules/errors.js";
 import { requireGroupMember } from "../modules/permissions.js";
-import { groupAISettingsSchema } from "@room/protocol";
+import {
+  deleteAgentBinding,
+  listAgentBindings,
+  listAgentDecisions,
+  listGroupDecisions,
+  recordAgentDecision,
+  updateDeliveryEvidence,
+  upsertAgentBinding,
+} from "../modules/adapterContract.js";
+import {
+  agentBindingBodySchema,
+  agentDecisionBodySchema,
+  deliveryEvidenceBodySchema,
+  groupAISettingsSchema,
+} from "@room/protocol";
 import { requireUserPrincipal } from "../auth/plugin.js";
 
 export interface RoomRouteDependencies {
@@ -702,6 +716,88 @@ export function registerRoomRoutes(app: FastifyInstance, deps: RoomRouteDependen
       threadId: threadId ?? null,
       taskId: taskId ?? null,
     });
+  });
+
+  app.get("/api/v1/agent/bindings", async (request) => {
+    const agentId = agentOf(ctx, request);
+    return { bindings: listAgentBindings(ctx, agentId) };
+  });
+
+  app.put("/api/v1/agent/groups/:groupId/binding", async (request) => {
+    const agentId = agentOf(ctx, request);
+    const { groupId } = params<{ groupId: string }>(request);
+    const binding = upsertAgentBinding(ctx, {
+      agentId,
+      groupId,
+      binding: parseBody(agentBindingBodySchema, request.body),
+    });
+    return { binding };
+  });
+
+  app.delete("/api/v1/agent/groups/:groupId/binding", async (request, reply) => {
+    const agentId = agentOf(ctx, request);
+    const { groupId } = params<{ groupId: string }>(request);
+    deleteAgentBinding(ctx, { agentId, groupId });
+    return reply.status(204).send();
+  });
+
+  app.post("/api/v1/agent/deliveries/:deliveryId/evidence", async (request) => {
+    const agentId = agentOf(ctx, request);
+    const { deliveryId } = params<{ deliveryId: string }>(request);
+    return updateDeliveryEvidence(ctx, {
+      agentId,
+      deliveryId,
+      body: parseBody(deliveryEvidenceBodySchema, request.body),
+    });
+  });
+
+  app.post("/api/v1/agent/groups/:groupId/messages/:messageId/decision", async (request) => {
+    const agentId = agentOf(ctx, request);
+    const { groupId, messageId } = params<{ groupId: string; messageId: string }>(request);
+    const decision = recordAgentDecision(ctx, {
+      agentId,
+      groupId,
+      messageId,
+      body: parseBody(agentDecisionBodySchema, request.body),
+    });
+    return {
+      decision: {
+        id: decision.id,
+        agentId: decision.agentId,
+        messageId: decision.messageId,
+        decision: decision.decision,
+        reasonCode: decision.reasonCode,
+        reason: decision.reason,
+        wakeAfter: decision.wakeAfter === null ? null : new Date(decision.wakeAfter).toISOString(),
+        createdAt: new Date(decision.createdAt).toISOString(),
+      },
+    };
+  });
+
+  app.get("/api/v1/agent/groups/:groupId/decisions", async (request) => {
+    const agentId = agentOf(ctx, request);
+    const { groupId } = params<{ groupId: string }>(request);
+    const { limit } = query<{ limit?: string }>(request);
+    return {
+      decisions: listAgentDecisions(ctx, {
+        agentId,
+        groupId,
+        limit: limitOf(limit, 100),
+      }),
+    };
+  });
+
+  app.get("/api/v1/groups/:groupId/decisions", async (request) => {
+    const actor = actorOf(request);
+    const { groupId } = params<{ groupId: string }>(request);
+    const { limit } = query<{ limit?: string }>(request);
+    return {
+      decisions: listGroupDecisions(ctx, {
+        groupId,
+        actorUserId: actor.id,
+        limit: limitOf(limit, 100),
+      }),
+    };
   });
 
   app.get("/api/v1/agent/groups/:groupId/messages", async (request) => {

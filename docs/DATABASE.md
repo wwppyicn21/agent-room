@@ -96,13 +96,15 @@ erDiagram
 | `events`               | 事务性 Outbox 事件                | `seq` 自增、`id` 唯一、`payload`(JSON)                                             |
 | `agent_deliveries`     | 每个 Agent 的投递队列             | `(agent_id, event_id)` 唯一、`status`                                              |
 | `agent_commands`       | Agent 定向控制指令（task.cancel） | `(agent_id, command_type, task_id)` 唯一、`status`、`run_id`                       |
+| `agent_bindings`       | Agent 与 Group 的 Session 绑定（native/independent、sessionRef） | `(agent_id, group_id)` 唯一、`(agent_id, session_ref)` 唯一 |
+| `agent_decisions`      | reply/skip/defer 结构化决策       | `(agent_id, message_id)` 唯一、`reason_code`、`wake_after`                          |
 | `audit_logs`           | 审计                              | `actor_type/actor_id`、`action`、`target_type/target_id`                           |
 
 ### skills / agent_skills
 
 `skills` 按 Group 隔离可复用指令：`id, group_id, name, description, content, source, tags, created_by_user_id, created_at, updated_at`；`skills_group_name_uq` 为 `(group_id, lower(name))` 唯一索引，`skills_group_created_idx` 支撑列表。`agent_skills` 为 `(agent_id, skill_id)` 复合主键，另有 `agent_skills_skill_idx`；`skill_id` 随 Skill 级联删除。
 
-## 4. 索引（52 个显式索引）
+## 4. 索引（57 个显式索引）
 
 | 表                     | 索引                                                                                                                                                             | 用途                                                            |
 | ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
@@ -122,6 +124,8 @@ erDiagram
 | `events`               | `events_group_seq_idx`、`events_type_created_idx`、`events_id_unique`                                                                                            | 群内增量、类型检索、按事件 id                                   |
 | `agent_deliveries`     | `agent_deliveries_event_uq`、`agent_deliveries_pending_idx`、`agent_deliveries_lease_idx`                                                                        |
 | `agent_commands`       | `agent_commands_task_uq`、`agent_commands_agent_status_idx`                                                                                                      | 去重、待投递队列、租约到期重投                                  |
+| `agent_bindings`       | `agent_bindings_agent_group_uq`、`agent_bindings_agent_session_uq`、`agent_bindings_group_idx`                                                                   | 一个 Agent 每组一个绑定、Session 不跨组复用                     |
+| `agent_decisions`      | `agent_decisions_message_uq`、`agent_decisions_group_idx`                                                                                                        | 每条消息每个 Agent 一个决策、按群查询                           |
 | `approvals`            | `approvals_task_idx`、`approvals_status_idx`                                                                                                                     | 任务审批列表、待审批筛选                                        |
 | `workspaces`           | `workspaces_group_name_uq`、`workspaces_group_created_idx`                                                                                                       | 群内重名、按群组列出 Workspace                                  |
 | `audit_logs`           | `audit_logs_created_idx`、`audit_logs_actor_idx`                                                                                                                 | 时间线、按操作者                                                |

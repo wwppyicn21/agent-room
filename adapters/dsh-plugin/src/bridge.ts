@@ -7,6 +7,7 @@ import {
   type AgentEvent,
   type AgentGroupContext,
   type AgentTaskView,
+  type ParticipationResult,
   type SendMessageOptions,
   type TaskCancelCommand,
   type WebSocketLike,
@@ -82,6 +83,24 @@ export interface RoomClientLike {
     deliveryId: string,
     input: { code: string; message: string; retryable?: boolean },
   ): Promise<"pending" | "failed">;
+  setBinding?(
+    groupId: string,
+    input: { sessionRef: string; deliveryMode: string; independentSession: boolean },
+  ): Promise<unknown>;
+  reportEvidence?(
+    deliveryId: string,
+    input: { evidence: "accepted" | "transcript_confirmed" | "unverified" | "failed"; detail?: string },
+  ): Promise<unknown>;
+  sendDecision?(
+    groupId: string,
+    messageId: string,
+    input: {
+      decision: "reply" | "skip" | "defer";
+      reasonCode: string;
+      reason?: string;
+      wakeAfter?: string;
+    },
+  ): Promise<unknown>;
 }
 
 interface SessionControllerLike {
@@ -167,6 +186,7 @@ export class RoomBridge {
   private readonly store: DeliveryStore;
   private readonly mappings = new Map<string, SessionMapping>();
   private readonly creatingMappings = new Map<string, Promise<SessionMapping>>();
+  private readonly reportedBindings = new Set<string>();
   private readonly validSessions = new Set<string>();
   /** clientMessageIds of replies this process sent; echoes are not re-prompted. */
   private readonly ownReplies = new Set<string>();
@@ -328,6 +348,7 @@ export class RoomBridge {
         handoff: mapping.handoff ?? null,
       });
     }
+    if (this.connected) void this.reportBindings();
     if (urlChanged && this.client) {
       this.connected = false;
       const client = this.client;
@@ -405,6 +426,7 @@ export class RoomBridge {
     this.connected = true;
     this.lastError = null;
     this.reconnectAttempts = 0;
+    void this.reportBindings();
     void this.flushPendingReplies().then(() => this.recoverPendingTurns());
     this.logger.info(
       `agent-room: connected as ${hello.agentId} with ${this.mappings.size} group mapping(s)`,
@@ -417,6 +439,7 @@ export class RoomBridge {
       privateKey: this.keys!.privateKey,
       publicKey: this.keys!.publicKey,
       onEvent: (event) => this.handleDelivery(event),
+      onDecision: (event, decision) => this.reportDecision(event, decision),
       onTaskCancel: (command) => this.handleTaskCancel(command),
       onRecover: (tasks) => this.handleRecover(tasks),
     };
@@ -469,6 +492,7 @@ export class RoomBridge {
     const existing = this.mappings.get(groupId);
     if (existing) return existing;
     if (
+      this.config.sessionCreationPolicy !== "explicit" ||
       !this.config.autoMapNewGroups ||
       (!this.config.defaultWorkspaceId && !this.config.defaultWorkspace)
     ) {
@@ -500,6 +524,7 @@ export class RoomBridge {
       handoff: null,
     };
     this.mappings.set(groupId, mapping);
+    void this.reportBinding(mapping);
     await this.store.recordMapping({
       ...mapping,
       createdAt: new Date(this.deps.now?.() ?? Date.now()).toISOString(),
@@ -517,6 +542,87 @@ export class RoomBridge {
     const query = this.deps.ctx.get("sessionQuery") as SessionQueryLike | undefined;
     if (!query) throw new Error("sessionQuery service is unavailable");
     return query.readSession(sessionId);
+  }
+
+  /** Report the Session binding so the server can show evidence per group. */
+  private async reportBindings(): Promise<void> {
+    for (const mapping of this.mappings.values()) await this.reportBinding(mapping);
+  }
+
+  private async reportBinding(mapping: SessionMapping): Promise<void> {
+    const client = this.client;
+    if (!client?.setBinding) return;
+    const independent = mapping.label === "auto";
+    const mode = independent ? "independent_session" : "native_push";
+    const key = `${mapping.groupId}:${mapping.sessionId}:${mode}`;
+    if (this.reportedBindings.has(key)) return;
+    try {
+      await client.setBinding(mapping.groupId, {
+        sessionRef: mapping.sessionId,
+        deliveryMode: mode,
+        independentSession: independent,
+      });
+      this.reportedBindings.add(key);
+    } catch (error) {
+      this.logger.warn(
+        `agent-room: cannot report binding for ${mapping.groupId}: ${errorText(error)}`,
+      );
+    }
+  }
+
+  private async reportEvidence(
+    deliveryId: string,
+    evidence: "accepted" | "transcript_confirmed" | "unverified" | "failed",
+    detail?: string,
+  ): Promise<void> {
+    const client = this.client;
+    if (!client?.reportEvidence) return;
+    try {
+      await client.reportEvidence(deliveryId, { evidence, ...(detail ? { detail } : {}) });
+    } catch (error) {
+      this.logger.warn(`agent-room: cannot report evidence for ${deliveryId}: ${errorText(error)}`);
+    }
+  }
+
+  private async reportDecision(event: AgentEvent, decision: ParticipationResult): Promise<void> {
+    const client = this.client;
+    if (!client?.sendDecision || !event.groupId) return;
+    const messageId =
+      typeof event.payload.messageId === "string" ? event.payload.messageId : null;
+    if (!messageId) return;
+    const reasonCode =
+      decision.action === "reply"
+        ? "agent_reply"
+        : decision.reasonCode ??
+          (decision.action === "skip" ? "adapter_skip" : "adapter_defer");
+    const reason = decision.action === "reply" ? undefined : decision.reason;
+    try {
+      await client.sendDecision(event.groupId, messageId, {
+        decision: decision.action,
+        reasonCode,
+        ...(reason ? { reason } : {}),
+        ...(decision.action === "defer" && decision.wakeAfter
+          ? { wakeAfter: decision.wakeAfter }
+          : {}),
+      });
+    } catch (error) {
+      this.logger.warn(
+        `agent-room: cannot record ${decision.action} decision for ${messageId}: ${errorText(error)}`,
+      );
+    }
+  }
+
+  private async transcriptHasPrompt(sessionId: string, requestId: string): Promise<boolean> {
+    try {
+      const snapshot = (await this.readSession(sessionId)) as {
+        items?: Array<{ type?: string; data?: { source?: { rpcId?: string } } }>;
+      };
+      return (snapshot.items ?? []).some(
+        (item) => item.type === "user/message" && item.data?.source?.rpcId === requestId,
+      );
+    } catch {
+      return false;
+    }
   }
 
   private async reportFailure(
@@ -986,6 +1092,10 @@ export class RoomBridge {
             createdAt: new Date().toISOString(),
           });
         }
+      }
+      await this.reportEvidence(event.eventId, "accepted");
+      if (await this.transcriptHasPrompt(mapping.sessionId, requestId)) {
+        await this.reportEvidence(event.eventId, "transcript_confirmed");
       }
       await this.store.markCompleted(event.eventId);
     } catch (error) {

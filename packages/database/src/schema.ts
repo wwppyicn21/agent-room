@@ -132,6 +132,7 @@ export const agents = sqliteTable(
     runtime: text("runtime").notNull(),
     model: text("model"),
     capabilities: text("capabilities").notNull().default("[]"),
+    adapterCapabilities: text("adapter_capabilities").notNull().default("{}"),
     status: text("status", { enum: ["online", "offline", "disabled"] })
       .notNull()
       .default("offline"),
@@ -545,6 +546,15 @@ export const agentDeliveries = sqliteTable(
       .default("pending"),
     attempts: integer("attempts").notNull().default(0),
     lastError: text("last_error"),
+    deliveryMode: text("delivery_mode", {
+      enum: ["native_push", "nudge", "independent_session", "pull_only"],
+    }),
+    evidence: text("evidence", {
+      enum: ["submitted", "accepted", "transcript_confirmed", "unverified", "failed"],
+    })
+      .notNull()
+      .default("submitted"),
+    evidenceAt: integer("evidence_at"),
     createdAt: integer("created_at").notNull(),
     deliveredAt: integer("delivered_at"),
     ackedAt: integer("acked_at"),
@@ -553,6 +563,65 @@ export const agentDeliveries = sqliteTable(
     uniqueIndex("agent_deliveries_event_uq").on(table.agentId, table.eventId),
     index("agent_deliveries_pending_idx").on(table.agentId, table.status, table.createdAt),
     index("agent_deliveries_lease_idx").on(table.agentId, table.status, table.deliveredAt),
+  ],
+);
+
+/**
+ * Actual binding used for one Agent + Group pair. The binding is reported by
+ * the adapter after it has resolved a native or independent session; it is not
+ * inferred from a capability declaration. One native session cannot be shared
+ * across groups by the same agent.
+ */
+export const agentBindings = sqliteTable(
+  "agent_bindings",
+  {
+    id: text("id").primaryKey(),
+    agentId: text("agent_id")
+      .notNull()
+      .references(() => agents.id, { onDelete: "cascade" }),
+    groupId: text("group_id")
+      .notNull()
+      .references(() => groups.id, { onDelete: "cascade" }),
+    sessionRef: text("session_ref").notNull(),
+    deliveryMode: text("delivery_mode", {
+      enum: ["native_push", "nudge", "independent_session", "pull_only"],
+    }).notNull(),
+    independentSession: integer("independent_session", { mode: "boolean" })
+      .notNull()
+      .default(false),
+    createdAt: integer("created_at").notNull(),
+    updatedAt: integer("updated_at").notNull(),
+  },
+  (table) => [
+    uniqueIndex("agent_bindings_agent_group_uq").on(table.agentId, table.groupId),
+    uniqueIndex("agent_bindings_agent_session_uq").on(table.agentId, table.sessionRef),
+    index("agent_bindings_group_idx").on(table.groupId, table.updatedAt),
+  ],
+);
+
+/** Structured response decisions kept separate from ACK and from messages. */
+export const agentDecisions = sqliteTable(
+  "agent_decisions",
+  {
+    id: text("id").primaryKey(),
+    agentId: text("agent_id")
+      .notNull()
+      .references(() => agents.id, { onDelete: "cascade" }),
+    groupId: text("group_id")
+      .notNull()
+      .references(() => groups.id, { onDelete: "cascade" }),
+    messageId: text("message_id")
+      .notNull()
+      .references(() => messages.id, { onDelete: "cascade" }),
+    decision: text("decision", { enum: ["reply", "skip", "defer"] }).notNull(),
+    reasonCode: text("reason_code").notNull(),
+    reason: text("reason"),
+    wakeAfter: integer("wake_after"),
+    createdAt: integer("created_at").notNull(),
+  },
+  (table) => [
+    uniqueIndex("agent_decisions_message_uq").on(table.agentId, table.messageId),
+    index("agent_decisions_group_idx").on(table.groupId, table.createdAt),
   ],
 );
 
@@ -624,6 +693,8 @@ export type TaskRow = typeof tasks.$inferSelect;
 export type TaskRunRow = typeof taskRuns.$inferSelect;
 export type EventRow = typeof events.$inferSelect;
 export type AgentDeliveryRow = typeof agentDeliveries.$inferSelect;
+export type AgentBindingRow = typeof agentBindings.$inferSelect;
+export type AgentDecisionRow = typeof agentDecisions.$inferSelect;
 export type AgentCommandRow = typeof agentCommands.$inferSelect;
 export type ApprovalRow = typeof approvals.$inferSelect;
 export type WorkspaceRow = typeof workspaces.$inferSelect;

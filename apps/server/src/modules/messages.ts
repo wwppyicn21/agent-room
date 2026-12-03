@@ -21,6 +21,7 @@ import {
 } from "./errors.js";
 import { recordAudit } from "./audit.js";
 import { appendEvent, enqueueDelivery } from "./events.js";
+import { getAgentBinding } from "./adapterContract.js";
 import {
   assertAgentRateLimit,
   countAgentRepliesForRoot,
@@ -315,7 +316,12 @@ function postMessageInTransaction(ctx: RoomContext, input: PostMessageInput): Me
       });
     }
     for (const agentId of decision.agentIds) {
-      enqueueDelivery(db, { agentId, eventId: event.id, createdAt: now });
+      enqueueDelivery(db, {
+        agentId,
+        eventId: event.id,
+        createdAt: now,
+        deliveryMode: getAgentBinding(db, agentId, input.groupId)?.deliveryMode ?? null,
+      });
     }
     if (threadTask?.assignedAgentId && threadTask.assignedAgentId !== input.actor.id) {
       const assignee = db
@@ -328,7 +334,12 @@ function postMessageInTransaction(ctx: RoomContext, input: PostMessageInput): Me
         assignee.status !== "disabled" &&
         isGroupMember(db, threadTask.groupId, "agent", assignee.id)
       ) {
-        enqueueDelivery(db, { agentId: assignee.id, eventId: event.id, createdAt: now });
+        enqueueDelivery(db, {
+          agentId: assignee.id,
+          eventId: event.id,
+          createdAt: now,
+          deliveryMode: getAgentBinding(db, assignee.id, threadTask.groupId)?.deliveryMode ?? null,
+        });
       }
     }
     return saved;

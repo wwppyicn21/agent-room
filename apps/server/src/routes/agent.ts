@@ -25,6 +25,7 @@ import {
   touchAgentSession,
 } from "../modules/agentAuth.js";
 import type { AgentHub, AgentSocket } from "../modules/agentHub.js";
+import { getAgentBinding, parseAdapterCapabilities } from "../modules/adapterContract.js";
 import type { RoomContext } from "../modules/context.js";
 import { isGroupMember } from "../modules/permissions.js";
 import {
@@ -129,6 +130,7 @@ export function registerAgentRoutes(app: FastifyInstance, deps: AgentRouteDepend
         displayName: result.agent.displayName,
         runtime: result.agent.runtime,
         capabilities,
+        adapterCapabilities: parseAdapterCapabilities(result.agent.adapterCapabilities),
       },
     };
   });
@@ -277,6 +279,9 @@ export function registerAgentRoutes(app: FastifyInstance, deps: AgentRouteDepend
         } catch {
           context = undefined;
         }
+        const binding = event.groupId
+          ? getAgentBinding(ctx.db, agent.id, event.groupId)
+          : undefined;
         send(socket, {
           type: "event.deliver",
           protocolVersion: AGENT_PROTOCOL_VERSION,
@@ -292,6 +297,8 @@ export function registerAgentRoutes(app: FastifyInstance, deps: AgentRouteDepend
             taskId: event.taskId,
             payload,
             context,
+            deliveryMode: delivery.deliveryMode ?? binding?.deliveryMode ?? null,
+            evidence: delivery.evidence,
           },
         });
       }
@@ -332,6 +339,7 @@ export function registerAgentRoutes(app: FastifyInstance, deps: AgentRouteDepend
         displayName: agent.displayName,
         runtime: agent.runtime,
         capabilities,
+        adapterCapabilities: parseAdapterCapabilities(agent.adapterCapabilities),
       },
       outstanding: listOutstandingDeliveries(ctx, {
         agentId: agent.id,
