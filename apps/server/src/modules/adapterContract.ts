@@ -1,4 +1,4 @@
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, isNull, ne } from "drizzle-orm";
 import {
   agentBindings,
   agentDecisions,
@@ -277,6 +277,22 @@ export function recordAgentDecision(
       wakeAfter,
       createdAt: now,
     })
+    .run();
+  // A newer decision supersedes any older unconsumed defer for this Agent and
+  // Group, otherwise an expired/consumed newer defer could resurface an old one.
+  ctx.db
+    .update(agentDecisions)
+    .set({ expiredAt: now })
+    .where(
+      and(
+        eq(agentDecisions.agentId, input.agentId),
+        eq(agentDecisions.groupId, input.groupId),
+        eq(agentDecisions.decision, "defer"),
+        isNull(agentDecisions.consumedAt),
+        isNull(agentDecisions.expiredAt),
+        ne(agentDecisions.id, id),
+      ),
+    )
     .run();
   appendEvent(ctx.db, {
     type: "message.decision",

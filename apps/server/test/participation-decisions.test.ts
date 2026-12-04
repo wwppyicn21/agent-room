@@ -175,4 +175,26 @@ describe("participation decisions", () => {
     expect(deliveriesFor(ctx, alpha)).toHaveLength(2);
     expect(ctx.db.select().from(agentDecisions).all()[0].consumedAt).not.toBeNull();
   });
+
+  it("supersedes an older active defer when a new decision is recorded", () => {
+    const { ctx, owner, groupId, alpha } = setup();
+    const first = post(ctx, groupId, owner, "one");
+    const second = post(ctx, groupId, owner, "two");
+    recordAgentDecision(ctx, {
+      agentId: alpha,
+      groupId,
+      messageId: first.id,
+      body: { decision: "defer", reasonCode: "first", wakeOn: "mention" },
+    });
+    recordAgentDecision(ctx, {
+      agentId: alpha,
+      groupId,
+      messageId: second.id,
+      body: { decision: "defer", reasonCode: "second", wakeOn: "next_message" },
+    });
+    expect(decisionStats(ctx, { groupId, actorUserId: owner }).activeDefer).toBe(1);
+    expect(decisionStats(ctx, { groupId, actorUserId: owner }).expired).toBe(1);
+    post(ctx, groupId, owner, "wake");
+    expect(decisionStats(ctx, { groupId, actorUserId: owner }).activeDefer).toBe(0);
+  });
 });
