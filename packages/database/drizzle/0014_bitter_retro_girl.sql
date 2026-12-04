@@ -1,0 +1,1 @@
+ALTER TABLE `agents` ADD `persona` text DEFAULT '' NOT NULL;

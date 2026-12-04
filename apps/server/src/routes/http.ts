@@ -11,6 +11,7 @@ import {
   listAgents,
   registerAgentWithKey,
   revokeAgentKey,
+  updateAgentPersona,
 } from "../modules/agents.js";
 import {
   closeAgentSessionsForKey,
@@ -43,6 +44,7 @@ const registerAgentBodySchema = z.object({
   model: z.string().trim().max(120).optional(),
   capabilities: z.array(z.string().trim().min(1).max(60)).max(50).optional(),
   adapterCapabilities: adapterCapabilitiesSchema.optional(),
+  persona: z.string().max(4000).optional(),
   publicKey: z.string().min(32).max(4096),
 });
 
@@ -151,6 +153,7 @@ export function registerHttpRoutes(app: FastifyInstance, deps: HttpRouteDependen
       model: body.model ?? null,
       capabilities: body.capabilities,
       adapterCapabilities: body.adapterCapabilities,
+      persona: body.persona,
       publicKey: body.publicKey,
       actorUserId: principal.userId,
     });
@@ -163,6 +166,19 @@ export function registerHttpRoutes(app: FastifyInstance, deps: HttpRouteDependen
         status: result.key.status,
       },
     });
+  });
+
+  app.patch("/api/v1/agents/:agentId/persona", async (request) => {
+    const principal = requireUserPrincipal(request);
+    const { agentId } = params<{ agentId: string }>(request);
+    const body = parseBody(z.object({ persona: z.string().max(4000) }), request.body);
+    return {
+      agent: updateAgentPersona(ctx, {
+        agentId,
+        actorUserId: principal.userId,
+        persona: body.persona,
+      }),
+    };
   });
 
   app.get("/api/v1/agents/:agentId", async (request) => {

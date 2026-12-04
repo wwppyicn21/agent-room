@@ -202,6 +202,7 @@ export const agentServerMessageSchema = z.discriminatedUnion("type", [
       runtime: z.string(),
       capabilities: z.array(z.string()),
       adapterCapabilities: adapterCapabilitiesSchema.optional(),
+      persona: z.string().max(4000).optional(),
     }),
     outstanding: z.number().int().nonnegative(),
     outstandingCommands: z.number().int().nonnegative().optional(),

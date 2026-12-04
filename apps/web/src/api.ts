@@ -220,6 +220,7 @@ export interface Agent {
   runtime: string;
   model: string | null;
   capabilities: string;
+  persona: string;
   status: string;
   hostId: string | null;
   createdAt: number;
@@ -630,6 +631,10 @@ export class ApiClient {
 
   enableAgent(agentId: string): Promise<{ agent: Agent }> {
     return this.post(`/api/v1/agents/${agentId}/enable`);
+  }
+
+  updateAgentPersona(agentId: string, persona: string): Promise<{ agent: Agent }> {
+    return this.patch(`/api/v1/agents/${agentId}/persona`, { persona });
   }
 
   listAgentKeys(agentId: string): Promise<{ keys: AgentKey[] }> {

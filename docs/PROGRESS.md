@@ -1267,3 +1267,10 @@ M6 卸载/更新验收、M7、M9。
 - Agent Bearer：List/Search、Describe、File；仅返回已发布且已分配、且 Agent 仍是群成员的 Skill；内容标记 `untrusted=true`。
 - 群成员移除时同时撤销 Skill 分配；发布/弃用写事件与审计。
 - 测试：服务端 51 files / 348 tests；Web 与 E2E 15 通过；文档见 `docs/SKILL_REGISTRY.md`。
+
+## P3 Persona Card（2026-12-04）
+
+- `agents.persona`（≤4000 字符）与 `PATCH /api/v1/agents/:agentId/persona`；仅系统 owner/admin 可写，写 `agent.persona_updated` 事件与 `agent.persona_update` 审计。
+- 注册接口接受可选 persona；Web Agent 详情页展示与编辑，Agent 列表返回 persona。
+- DSH 插件 hello 获取 persona，仅在一次性背景中注入；`ROOM_BACKGROUND_VERSION` 升至 2，Session 重建时重新注入。
+- 测试：Server 52 files/351 tests、Plugin 7/75；文档见 `docs/PERSONA.md`。

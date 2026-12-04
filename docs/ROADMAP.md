@@ -1339,3 +1339,8 @@ Web Client 负责人工管理与协作。
 所有 Agent Runtime 均遵守 Room Server 的 Permission、Budget、Rate Limit、Approval 和 Task Lifecycle。
 
 未来新增 Agent Runtime 时，优先开发 Plugin，不修改 Room Core，不创建独立 Adapter 产品。
+
+## Persona Card（增量计划）
+
+- 状态：P3 已实现基础字段、权限、Web 编辑与 DSH 背景注入。
+- 后续：persona 模板、按群覆盖、版本历史。

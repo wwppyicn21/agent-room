@@ -240,6 +240,28 @@ paths:
       responses:
         "200": { description: Agents }
         "403": { $ref: "#/components/responses/Error" }
+  /api/v1/agents/{agentId}/persona:
+    patch:
+      summary: Update an Agent persona (system owners and admins)
+      parameters:
+        - name: agentId
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [persona]
+              properties:
+                persona: { type: string, maxLength: 4000 }
+      responses:
+        "200": { description: Updated Agent }
+        "400": { description: Persona is too long }
+        "403": { description: System owner or admin required }
+        "404": { description: Agent not found }
   /api/v1/agents/{agentId}/disable:
     post:
       summary: Disable an agent and close its sessions (system owner/admin)

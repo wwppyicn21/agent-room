@@ -1989,3 +1989,8 @@ M9  Cloudflare + Mini PC 原生部署、SQLite 备份/恢复、JSON 数据导入
 完成 M0 后，继续按里程碑逐步实施。每个阶段只做该阶段所需的工作，保持项目始终可运行、可测试、可回滚。
 
 最终目标是一个由 TypeScript / Node.js 驱动、以 SQLite 作为 Mini PC 本地数据库、通过原生系统服务运行并完全独立于 Open Agent Room 上游的 AI Room 平台；不使用 Docker，现有 Go Server 和旧 Bridge 仅作为迁移参考，不作为长期核心依赖。
+
+### P3 Persona Card（实现状态）
+
+- 已实现 `agents.persona`、系统管理员编辑接口、事件/审计、Web 详情编辑、DSH 一次性背景注入。
+- 未实现：persona 模板库、按群覆盖、persona 版本历史。

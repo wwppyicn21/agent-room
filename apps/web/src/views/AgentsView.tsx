@@ -24,6 +24,7 @@ export function AgentsView({
   const [newKey, setNewKey] = useState("");
   const [revokeTarget, setRevokeTarget] = useState<AgentKey | null>(null);
   const [busy, setBusy] = useState(false);
+  const [persona, setPersona] = useState("");
   const canAdmin = me.role === "owner" || me.role === "admin";
 
   const load = useCallback(async () => {
@@ -32,7 +33,7 @@ export function AgentsView({
       const result = await api.listAgents();
       setAgents(result.agents);
       setSelected((current) =>
-        current && result.agents.some((agent) => agent.id === current.id) ? current : null,
+        current ? (result.agents.find((agent) => agent.id === current.id) ?? null) : null,
       );
     } catch (err) {
       onError(err);
@@ -42,6 +43,27 @@ export function AgentsView({
   useEffect(() => {
     if (canAdmin) void load();
   }, [canAdmin, load]);
+
+  useEffect(() => {
+    setPersona(selected?.persona ?? "");
+  }, [selected?.id, selected?.persona]);
+
+  async function savePersona() {
+    if (!selected) return;
+    setBusy(true);
+    try {
+      const result = await api.updateAgentPersona(selected.id, persona);
+      notify("Persona 已保存");
+      setAgents((current) =>
+        current.map((item) => (item.id === result.agent.id ? result.agent : item)),
+      );
+      setSelected(result.agent);
+    } catch (err) {
+      onError(err);
+    } finally {
+      setBusy(false);
+    }
+  }
 
   const loadKeys = async (agent: Agent) => {
     setSelected(agent);
@@ -207,6 +229,21 @@ export function AgentsView({
                 <div>{formatTime(selected.createdAt)}</div>
               </div>
             </div>
+            <Field label="Persona（作为该 Agent 的背景身份，仅群管理员可编辑；不包含密钥或隐私）">
+              <TextArea
+                rows={5}
+                maxLength={4000}
+                value={persona}
+                disabled={!canAdmin}
+                onChange={(event) => setPersona(event.target.value)}
+                placeholder="例如：负责基础设施与发布流程的工程师。回答简洁，先给风险。"
+              />
+            </Field>
+            {canAdmin && (
+              <Button variant="primary" disabled={busy} onClick={() => void savePersona()}>
+                保存 Persona
+              </Button>
+            )}
             <div className="list">
               {keys.map((key) => (
                 <div key={key.id} className="list-row">

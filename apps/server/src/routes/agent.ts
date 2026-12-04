@@ -340,6 +340,7 @@ export function registerAgentRoutes(app: FastifyInstance, deps: AgentRouteDepend
         runtime: agent.runtime,
         capabilities,
         adapterCapabilities: parseAdapterCapabilities(agent.adapterCapabilities),
+        persona: agent.persona,
       },
       outstanding: listOutstandingDeliveries(ctx, {
         agentId: agent.id,

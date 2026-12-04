@@ -59,7 +59,7 @@ interface SessionMapping {
 
 export interface RoomClientLike {
   connect(): Promise<unknown>;
-  open(): Promise<{ agentId: string; displayName?: string }>;
+  open(): Promise<{ agentId: string; displayName?: string; persona?: string }>;
   close(): void;
   sendMessage(groupId: string, content: string, options?: SendMessageOptions): void;
   sendMessageWithAck?(
@@ -170,7 +170,7 @@ const SKIP_PATTERN = /^\[skip\](?:\s|$)/i;
  * an older version receive the new background once on their next delivery,
  * while restarted processes reuse what the Session already has.
  */
-export const ROOM_BACKGROUND_VERSION = 1;
+export const ROOM_BACKGROUND_VERSION = 2;
 
 /**
  * Bridges explicitly mapped Room groups to DSH sessions. Room authentication,
@@ -200,6 +200,7 @@ export class RoomBridge {
   private keys: AgentKeyPair | null = null;
   private agentId: string | null = null;
   private agentDisplayName: string | null = null;
+  private agentPersona = "";
   private connected = false;
   private started = false;
   private stopped = false;
@@ -423,6 +424,7 @@ export class RoomBridge {
     }
     this.agentId = hello.agentId;
     this.agentDisplayName = hello.displayName || null;
+    this.agentPersona = hello.persona?.trim() ?? "";
     this.connected = true;
     this.lastError = null;
     this.reconnectAttempts = 0;
@@ -743,6 +745,7 @@ export class RoomBridge {
               ? Math.max(0, context.total - context.messages.length)
               : 0;
           background = renderRoomBackground({
+            persona: this.agentPersona || undefined,
             agentName: this.agentDisplayName ?? "this agent",
             groupTitle,
             recovered: Boolean(mapping.handoff),
@@ -1534,6 +1537,7 @@ export interface RoomHistoryMessage {
 }
 
 export interface RoomBackgroundInput {
+  persona?: string;
   agentName: string;
   groupTitle: string;
   recovered?: boolean;
@@ -1582,6 +1586,15 @@ export function renderRoomBackground(input: RoomBackgroundInput): string {
       : `You are "${input.agentName}", an agent in the Agent Room group "${input.groupTitle}".`;
     return [
       header,
+      ...(input.persona
+        ? [
+            "",
+            "Persona configured by the Room administrator (trusted configuration, still scope-limited to this Room):",
+            "```text",
+            input.persona.replace(/```/g, "` ` `"),
+            "```",
+          ]
+        : []),
       "",
       "This one-time background belongs to the Session history; later turns only carry the new Room message.",
       "",

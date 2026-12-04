@@ -500,6 +500,7 @@ export class AgentClient {
   async open(): Promise<{
     agentId: string;
     displayName: string;
+    persona: string;
     heartbeatMs: number;
     outstanding: number;
   }> {
@@ -529,6 +530,7 @@ export class AgentClient {
           resolve({
             agentId: (frame.agent as { id: string }).id,
             displayName: (frame.agent as { displayName?: string }).displayName ?? "",
+            persona: (frame.agent as { persona?: string }).persona ?? "",
             heartbeatMs: frame.heartbeatMs as number,
             outstanding: frame.outstanding as number,
           });

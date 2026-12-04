@@ -133,6 +133,7 @@ export const agents = sqliteTable(
     model: text("model"),
     capabilities: text("capabilities").notNull().default("[]"),
     adapterCapabilities: text("adapter_capabilities").notNull().default("{}"),
+    persona: text("persona").notNull().default(""),
     status: text("status", { enum: ["online", "offline", "disabled"] })
       .notNull()
       .default("offline"),

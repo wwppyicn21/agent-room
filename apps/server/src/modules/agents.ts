@@ -34,6 +34,7 @@ export function registerAgent(
     model?: string | null;
     capabilities?: string[];
     adapterCapabilities?: AdapterCapabilitiesInput;
+    persona?: string | null;
     hostId?: string | null;
     actorUserId: string;
   },
@@ -45,6 +46,7 @@ export function registerAgent(
   const adapterCapabilities = input.adapterCapabilities
     ? adapterCapabilitiesSchema.parse(input.adapterCapabilities)
     : EMPTY_ADAPTER_CAPABILITIES;
+  const persona = normalizePersona(input.persona ?? "");
   const now = ctx.now();
   const id = newId("agt");
   return ctx.db.transaction((transaction) => {
@@ -58,6 +60,7 @@ export function registerAgent(
         model: input.model ?? null,
         capabilities: JSON.stringify(capabilities),
         adapterCapabilities: JSON.stringify(adapterCapabilities),
+        persona,
         status: "offline",
         createdAt: now,
         updatedAt: now,
@@ -325,6 +328,46 @@ export function listAgentKeys(
  * normalized and its fingerprint derived here; the caller never supplies a
  * fingerprint (plan §8.4).
  */
+
+function normalizePersona(value: string): string {
+  const persona = value.trim();
+  if (persona.length > 4000) {
+    throw new ValidationError("persona must be at most 4000 characters");
+  }
+  return persona;
+}
+
+export function updateAgentPersona(
+  ctx: RoomContext,
+  input: { agentId: string; actorUserId: string; persona: string },
+): AgentRow {
+  requireSystemAdmin(ctx.db, input.actorUserId);
+  const agent = requireAgent(ctx.db, input.agentId);
+  const persona = normalizePersona(input.persona);
+  const now = ctx.now();
+  ctx.db.transaction((transaction) => {
+    const db = transaction as unknown as RoomDb;
+    db.update(agents).set({ persona, updatedAt: now }).where(eq(agents.id, agent.id)).run();
+    appendEvent(db, {
+      type: "agent.persona_updated",
+      actor: { type: "user", id: input.actorUserId },
+      groupId: null,
+      payload: { agentId: agent.id, personaUpdated: true },
+      createdAt: now,
+    });
+    recordAudit(db, {
+      actorType: "user",
+      actorId: input.actorUserId,
+      action: "agent.persona_update",
+      targetType: "agent",
+      targetId: agent.id,
+      metadata: { length: persona.length },
+      createdAt: now,
+    });
+  });
+  return requireAgent(ctx.db, agent.id);
+}
+
 export function registerAgentWithKey(
   ctx: RoomContext,
   input: {
@@ -333,6 +376,7 @@ export function registerAgentWithKey(
     model?: string | null;
     capabilities?: string[];
     adapterCapabilities?: AdapterCapabilitiesInput;
+    persona?: string | null;
     hostId?: string | null;
     publicKey: string;
     actorUserId: string;
@@ -345,6 +389,7 @@ export function registerAgentWithKey(
   const adapterCapabilities = input.adapterCapabilities
     ? adapterCapabilitiesSchema.parse(input.adapterCapabilities)
     : EMPTY_ADAPTER_CAPABILITIES;
+  const persona = normalizePersona(input.persona ?? "");
   const normalized = normalizeEd25519PublicKey(input.publicKey);
   const now = ctx.now();
   const agentId = newId("agt");
@@ -361,6 +406,7 @@ export function registerAgentWithKey(
           model: input.model ?? null,
           capabilities: JSON.stringify(capabilities),
           adapterCapabilities: JSON.stringify(adapterCapabilities),
+          persona,
           status: "offline",
           createdAt: now,
           updatedAt: now,

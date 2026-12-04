@@ -81,6 +81,7 @@ export const EVENT_TYPES = [
   "group.member_removed",
   "group.member_updated",
   "agent.registered",
+  "agent.persona_updated",
   "agent.key_registered",
   "agent.key_revoked",
   "agent.status.changed",

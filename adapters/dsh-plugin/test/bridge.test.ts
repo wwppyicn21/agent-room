@@ -9,6 +9,7 @@ import type {
   AgentTaskView,
 } from "@room/agent-sdk";
 import {
+  ROOM_BACKGROUND_VERSION,
   RoomBridge,
   type DshContextLike,
   type DshSessionEvent,
@@ -400,7 +401,7 @@ describe("DSH plugin bridge", () => {
     expect(harness.client.contextCalls[0]?.options).toMatchObject({ before: 3, limit: 30 });
     expect(harness.bridge.deliveryStore.getMappings()[0]).toMatchObject({
       lastSeenSeq: 3,
-      backgroundVersion: 1,
+      backgroundVersion: ROOM_BACKGROUND_VERSION,
     });
 
     // Normal continuous chat: no /context call at all, one line per turn.
@@ -539,7 +540,7 @@ describe("DSH plugin bridge", () => {
     expect(second.prompts[0]?.content[0]?.text).toBe("Alice (user): after restart");
     expect(second.bridge.deliveryStore.getMappings()[0]).toMatchObject({
       lastSeenSeq: 2,
-      backgroundVersion: 1,
+      backgroundVersion: ROOM_BACKGROUND_VERSION,
     });
     await second.bridge.stop();
   });
