@@ -3,6 +3,7 @@ import {
   ApiClient,
   ApiError,
   type DeliveryItem,
+  type DecisionStats,
   type DeliveryStats,
   type EventRow,
   type Group,
@@ -23,6 +24,7 @@ export function DiagnosticsView({
   onError: (error: unknown) => void;
 }) {
   const [stats, setStats] = useState<DeliveryStats | null>(null);
+  const [decisions, setDecisions] = useState<DecisionStats | null>(null);
   const [deliveries, setDeliveries] = useState<DeliveryItem[]>([]);
   const [deliveryStatus, setDeliveryStatus] = useState("");
   const [deliveryCursor, setDeliveryCursor] = useState<string | null>(null);
@@ -68,8 +70,14 @@ export function DiagnosticsView({
     if (canManage !== true) return;
     const groupId = group.id;
     try {
-      const result = await api.deliveryStats(groupId);
-      if (groupIdRef.current === groupId) setStats(result);
+      const [result, decisionResult] = await Promise.all([
+        api.deliveryStats(groupId),
+        api.decisionStats(groupId),
+      ]);
+      if (groupIdRef.current === groupId) {
+        setStats(result);
+        setDecisions(decisionResult);
+      }
     } catch {
       if (groupIdRef.current === groupId) setStats(null);
     }
@@ -156,6 +164,60 @@ export function DiagnosticsView({
             <div className="muted small">最老 pending</div>
           </div>
         </div>
+      )}
+      {canManage === true && (
+        <Card title="参与决策" actions={<Button onClick={() => void loadStats()}>刷新</Button>}>
+          {decisions ? (
+            <>
+              <div className="stat-row">
+                <div className="stat">
+                  <div className="stat-value">{decisions.total}</div>
+                  <div className="muted small">总决策</div>
+                </div>
+                <div className="stat">
+                  <div className="stat-value">{decisions.byDecision.reply}</div>
+                  <div className="muted small">Reply</div>
+                </div>
+                <div className="stat">
+                  <div className="stat-value">{decisions.byDecision.skip}</div>
+                  <div className="muted small">Skip</div>
+                </div>
+                <div className="stat">
+                  <div className="stat-value">{decisions.byDecision.defer}</div>
+                  <div className="muted small">Defer</div>
+                </div>
+                <div className="stat">
+                  <div className="stat-value">{decisions.activeDefer}</div>
+                  <div className="muted small">活跃 Defer</div>
+                </div>
+                <div className="stat">
+                  <div className="stat-value">{decisions.expired}</div>
+                  <div className="muted small">已过期</div>
+                </div>
+              </div>
+              {decisions.byReasonCode.length > 0 && (
+                <table className="table">
+                  <thead>
+                    <tr>
+                      <th>原因</th>
+                      <th>次数</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {decisions.byReasonCode.map((item) => (
+                      <tr key={item.reasonCode}>
+                        <td>{item.reasonCode}</td>
+                        <td>{item.count}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </>
+          ) : (
+            <Empty>暂无参与决策。</Empty>
+          )}
+        </Card>
       )}
       {canManage === true && (
         <Card

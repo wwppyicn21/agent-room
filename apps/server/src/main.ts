@@ -8,6 +8,7 @@ import {
   sweepStaleSessions,
 } from "./modules/agentAuth.js";
 import { expireDueApprovals } from "./modules/approvals.js";
+import { expireDeferredDecisions } from "./modules/participation.js";
 import { buildApp } from "./app.js";
 
 // Room data contains users, messages and audit records. Force private files
@@ -62,6 +63,15 @@ const expireApprovals = (): number => {
 };
 expireApprovals();
 const approvalTimer = setInterval(expireApprovals, 30_000);
+const deferTimer = setInterval(() => {
+  try {
+    const expired = expireDeferredDecisions(roomContext.db, roomContext.now());
+    if (expired > 0) app.log.info({ expired }, "expired deferred participation decisions");
+  } catch (error) {
+    app.log.warn(error, "deferred decision cleanup failed");
+  }
+}, 60_000);
+deferTimer.unref?.();
 approvalTimer.unref();
 
 const presenceTimer = setInterval(() => {
@@ -98,6 +108,7 @@ app.addHook("onClose", async () => {
   clearInterval(presenceTimer);
   clearInterval(authCleanupTimer);
   clearInterval(approvalTimer);
+  clearInterval(deferTimer);
 });
 
 try {

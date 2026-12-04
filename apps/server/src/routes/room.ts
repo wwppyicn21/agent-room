@@ -82,6 +82,7 @@ import {
   listAgentBindings,
   listAgentDecisions,
   listGroupDecisions,
+  decisionStats,
   recordAgentDecision,
   updateDeliveryEvidence,
   upsertAgentBinding,
@@ -887,6 +888,12 @@ export function registerRoomRoutes(app: FastifyInstance, deps: RoomRouteDependen
         limit: limitOf(limit, 100),
       }),
     };
+  });
+
+  app.get("/api/v1/groups/:groupId/decisions/stats", async (request) => {
+    const actor = actorOf(request);
+    const { groupId } = params<{ groupId: string }>(request);
+    return decisionStats(ctx, { groupId, actorUserId: actor.id });
   });
 
   app.get("/api/v1/groups/:groupId/decisions", async (request) => {

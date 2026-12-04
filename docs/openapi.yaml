@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Agent Room API
-  version: 0.9.0
+  version: 0.9.1
   description: |
     M5 surface: groups, messages, threads, tasks, approvals and events.
     M8 server prerequisite: one-time tickets for the browser realtime WebSocket
@@ -1102,6 +1102,7 @@ paths:
                 decision: { type: string, enum: [reply, skip, defer] }
                 reasonCode: { type: string, maxLength: 80 }
                 reason: { type: string, maxLength: 500 }
+                wakeOn: { type: string, enum: [next_message, mention, none] }
                 wakeAfter: { type: string, format: date-time }
       responses:
         "200": { description: Decision recorded; no group message is created }

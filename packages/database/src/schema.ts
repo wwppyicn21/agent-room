@@ -668,15 +668,25 @@ export const agentDecisions = sqliteTable(
     messageId: text("message_id")
       .notNull()
       .references(() => messages.id, { onDelete: "cascade" }),
+    rootMessageId: text("root_message_id").references(() => messages.id, { onDelete: "set null" }),
     decision: text("decision", { enum: ["reply", "skip", "defer"] }).notNull(),
     reasonCode: text("reason_code").notNull(),
     reason: text("reason"),
+    wakeOn: text("wake_on", { enum: ["next_message", "mention", "none"] }),
     wakeAfter: integer("wake_after"),
+    consumedAt: integer("consumed_at"),
+    expiredAt: integer("expired_at"),
     createdAt: integer("created_at").notNull(),
   },
   (table) => [
     uniqueIndex("agent_decisions_message_uq").on(table.agentId, table.messageId),
     index("agent_decisions_group_idx").on(table.groupId, table.createdAt),
+    index("agent_decisions_defer_idx").on(
+      table.agentId,
+      table.groupId,
+      table.rootMessageId,
+      table.decision,
+    ),
   ],
 );
 

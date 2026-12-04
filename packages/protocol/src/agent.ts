@@ -115,13 +115,33 @@ export const deliveryEvidenceBodySchema = z.object({
 });
 export type DeliveryEvidenceBody = z.infer<typeof deliveryEvidenceBodySchema>;
 
-export const agentDecisionBodySchema = z.object({
-  decision: responseDecisionSchema,
-  reasonCode: z.string().trim().min(1).max(80),
-  reason: z.string().trim().max(500).optional(),
-  /** Only meaningful for defer; the server stores it but does not wake yet. */
-  wakeAfter: z.string().datetime().optional(),
-});
+export const deferWakeOnSchema = z.enum(["next_message", "mention", "none"]);
+export type DeferWakeOn = z.infer<typeof deferWakeOnSchema>;
+
+export const agentDecisionBodySchema = z
+  .object({
+    decision: responseDecisionSchema,
+    reasonCode: z.string().trim().min(1).max(80),
+    reason: z.string().trim().max(500).optional(),
+    /** Only for defer: wake on the next message, a mention, or the deadline below. */
+    wakeOn: deferWakeOnSchema.optional(),
+    /** Only for defer: ISO deadline; one of wakeOn/deferUntil is required. */
+    wakeAfter: z.string().datetime().optional(),
+  })
+  .superRefine((value, ctx) => {
+    if (value.decision === "defer" && !value.wakeOn && !value.wakeAfter) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "defer requires wakeOn or wakeAfter",
+      });
+    }
+    if (value.decision !== "defer" && (value.wakeOn || value.wakeAfter)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "wakeOn/wakeAfter are only valid for defer",
+      });
+    }
+  });
 export type AgentDecisionBody = z.infer<typeof agentDecisionBodySchema>;
 
 export const agentChallengeRequestSchema = z.object({

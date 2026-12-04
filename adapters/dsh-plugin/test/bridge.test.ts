@@ -30,6 +30,11 @@ class FakeClient implements RoomClientLike {
   sent: { groupId: string; content: string; options?: Record<string, unknown> }[] = [];
   options: AgentClientOptions | undefined;
   context: AgentGroupContext | undefined;
+  decisions: {
+    groupId: string;
+    messageId: string;
+    input: Record<string, unknown>;
+  }[] = [];
   contextCalls: { groupId: string; options?: Record<string, unknown> }[] = [];
   failCalls: {
     deliveryId: string;
@@ -91,6 +96,21 @@ class FakeClient implements RoomClientLike {
   failAck(error = "ack failed"): void {
     this.acks.shift()?.reject(new Error(error));
   }
+  async sendDecision(
+    groupId: string,
+    messageId: string,
+    input: {
+      decision: "reply" | "skip" | "defer";
+      reasonCode: string;
+      reason?: string;
+      wakeOn?: "next_message" | "mention" | "none";
+      wakeAfter?: string;
+    },
+  ): Promise<unknown> {
+    this.decisions.push({ groupId, messageId, input });
+    return { decision: input };
+  }
+
   async failDelivery(
     deliveryId: string,
     input: { code: string; message: string; retryable?: boolean },
@@ -1647,6 +1667,53 @@ describe("pending reply isolation", () => {
     await after.load();
     expect(after.getTurn("evd_2")?.state).toBe("completed");
     expect(after.getTurn("evd_1")?.state).toBe("reply_pending");
+    await harness.bridge.stop();
+  });
+
+  it("records explicit skip and defer decisions without posting a reply", async () => {
+    const harness = makeHarness([{ groupId: "grp_a", sessionId: "ses_a" }]);
+    await harness.bridge.start();
+    await waitFor(() => harness.client.connected);
+    await harness.deliver(messageEvent());
+    startTurn(harness, "ses_a", "evd_1", 1);
+    harness.emit("ses_a", {
+      type: "assistant/message",
+      data: { turn: 1, message: { content: [{ type: "text", text: "[skip] not relevant" }] } },
+    });
+    harness.emit("ses_a", { type: "turn/end", data: { turn: 1, reason: { kind: "completed" } } });
+    await waitFor(() => harness.client.decisions.length === 1);
+    expect(harness.client.decisions[0]).toMatchObject({
+      groupId: "grp_a",
+      messageId: "msg_1",
+      input: { decision: "skip", reasonCode: "agent_skip", reason: "not relevant" },
+    });
+    expect(harness.client.sent).toHaveLength(0);
+    await harness.bridge.stop();
+  });
+
+  it("records a defer with its wake condition", async () => {
+    const harness = makeHarness([{ groupId: "grp_a", sessionId: "ses_a" }]);
+    await harness.bridge.start();
+    await waitFor(() => harness.client.connected);
+    await harness.deliver(messageEvent({ eventId: "evd_2" }));
+    startTurn(harness, "ses_a", "evd_2", 1);
+    harness.emit("ses_a", {
+      type: "assistant/message",
+      data: {
+        turn: 1,
+        message: {
+          content: [{ type: "text", text: "[defer] wakeOn=mention reason=busy with release" }],
+        },
+      },
+    });
+    harness.emit("ses_a", { type: "turn/end", data: { turn: 1, reason: { kind: "completed" } } });
+    await waitFor(() => harness.client.decisions.length === 1);
+    expect(harness.client.decisions[0]?.input).toMatchObject({
+      decision: "defer",
+      reasonCode: "agent_defer",
+      wakeOn: "mention",
+      reason: "busy with release",
+    });
     await harness.bridge.stop();
   });
 });

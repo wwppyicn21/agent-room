@@ -1274,3 +1274,10 @@ M6 卸载/更新验收、M7、M9。
 - 注册接口接受可选 persona；Web Agent 详情页展示与编辑，Agent 列表返回 persona。
 - DSH 插件 hello 获取 persona，仅在一次性背景中注入；`ROOM_BACKGROUND_VERSION` 升至 2，Session 重建时重新注入。
 - 测试：Server 52 files/351 tests、Plugin 7/75；文档见 `docs/PERSONA.md`。
+
+## P4 参与决策（2026-12-04）
+
+- `agent_decisions` 增 `root_message_id`、`wake_on`、`consumed_at`、`expired_at`；defer 必须声明 `wakeOn` 或未来 `wakeAfter`。
+- 服务端 prefilter：`next_message`/`mention`/deadline 有界唤醒；60s 清理过期 defer；skip 不改变 delivery 状态、不产生公开消息。
+- 新增 `GET /groups/:groupId/decisions/stats` 与 Web 诊断卡片；DSH 插件识别 `[skip]`/`[defer]` 并上报决策，不把 ACK 当 Reply。
+- 测试：Server 53 files / 357 tests；Plugin 7 files / 77 tests；E2E 15 通过；文档见 `docs/PARTICIPATION.md`。

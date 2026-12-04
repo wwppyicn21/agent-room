@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gt, isNull, lt, max, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, isNull, lt, max, sql } from "drizzle-orm";
 import {
   agents,
   events,
@@ -26,6 +26,7 @@ import {
   assertAgentRateLimit,
   countAgentRepliesForRoot,
   decideParticipation,
+  isAgentDeferred,
   rootMessageIdOf,
 } from "./participation.js";
 import {
@@ -315,7 +316,29 @@ function postMessageInTransaction(ctx: RoomContext, input: PostMessageInput): Me
         createdAt: now,
       });
     }
-    for (const agentId of decision.agentIds) {
+    let recipients = decision.agentIds;
+    if (saved.threadId === null && recipients.length > 0) {
+      const displayNames = new Map(
+        db
+          .select({ id: agents.id, displayName: agents.displayName })
+          .from(agents)
+          .where(inArray(agents.id, recipients))
+          .all()
+          .map((row) => [row.id, row.displayName]),
+      );
+      recipients = recipients.filter(
+        (agentId) =>
+          !isAgentDeferred(db, {
+            agentId,
+            displayName: displayNames.get(agentId) ?? agentId,
+            groupId: input.groupId,
+            message: saved,
+            content,
+            now,
+          }),
+      );
+    }
+    for (const agentId of recipients) {
       enqueueDelivery(db, {
         agentId,
         eventId: event.id,

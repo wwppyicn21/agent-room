@@ -176,6 +176,14 @@ export interface DeliveryItem {
   eventType: string;
 }
 
+export interface DecisionStats {
+  total: number;
+  byDecision: { reply: number; skip: number; defer: number };
+  byReasonCode: { reasonCode: string; count: number }[];
+  activeDefer: number;
+  expired: number;
+}
+
 export interface DeliveryStats {
   statuses: Record<string, number>;
   oldestPendingAt: number | null;
@@ -547,6 +555,10 @@ export class ApiClient {
 
   retryDelivery(groupId: string, deliveryId: string): Promise<{ delivery: Delivery }> {
     return this.post(`/api/v1/groups/${groupId}/deliveries/${deliveryId}/retry`, undefined);
+  }
+
+  decisionStats(groupId: string): Promise<DecisionStats> {
+    return this.get(`/api/v1/groups/${groupId}/decisions/stats`);
   }
 
   deliveryStats(groupId: string): Promise<DeliveryStats> {

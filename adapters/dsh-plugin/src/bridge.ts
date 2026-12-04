@@ -98,6 +98,7 @@ export interface RoomClientLike {
       decision: "reply" | "skip" | "defer";
       reasonCode: string;
       reason?: string;
+      wakeOn?: "next_message" | "mention" | "none";
       wakeAfter?: string;
     },
   ): Promise<unknown>;
@@ -163,6 +164,7 @@ interface PendingTurn extends PendingTurnRecord {
 }
 
 const SKIP_PATTERN = /^\[skip\](?:\s|$)/i;
+const DEFER_PATTERN = /^\[defer\](?:\s|$)/i;
 
 /**
  * Version of the one-time Room background injected into a bound Session.
@@ -586,6 +588,35 @@ export class RoomBridge {
     }
   }
 
+  private async reportTurnDecision(turn: PendingTurn, decision: ParticipationResult): Promise<void> {
+    const client = this.client;
+    if (!client?.sendDecision || !turn.groupId || !turn.messageId) return;
+    const reasonCode =
+      decision.action === "reply"
+        ? "agent_reply"
+        : decision.reasonCode ??
+          (decision.action === "skip" ? "agent_skip" : "agent_defer");
+    try {
+      await client.sendDecision(turn.groupId, turn.messageId, {
+        decision: decision.action,
+        reasonCode,
+        ...(decision.action !== "reply" && decision.reason
+          ? { reason: decision.reason }
+          : {}),
+        ...(decision.action === "defer" && decision.wakeOn
+          ? { wakeOn: decision.wakeOn }
+          : {}),
+        ...(decision.action === "defer" && decision.wakeAfter
+          ? { wakeAfter: decision.wakeAfter }
+          : {}),
+      });
+    } catch (error) {
+      this.logger.warn(
+        `agent-room: cannot record ${decision.action} decision for ${turn.eventId}: ${errorText(error)}`,
+      );
+    }
+  }
+
   private async reportDecision(event: AgentEvent, decision: ParticipationResult): Promise<void> {
     const client = this.client;
     if (!client?.sendDecision || !event.groupId) return;
@@ -603,6 +634,9 @@ export class RoomBridge {
         decision: decision.action,
         reasonCode,
         ...(reason ? { reason } : {}),
+        ...(decision.action === "defer" && decision.wakeOn
+          ? { wakeOn: decision.wakeOn }
+          : {}),
         ...(decision.action === "defer" && decision.wakeAfter
           ? { wakeAfter: decision.wakeAfter }
           : {}),
@@ -1224,8 +1258,23 @@ export class RoomBridge {
       return;
     }
     const text = turn.text.trim();
-    if (!text || SKIP_PATTERN.test(text)) {
+    if (!text) {
+      await this.store.updateTurn(turn.eventId, { state: "completed", text: "" });
+      return;
+    }
+    if (SKIP_PATTERN.test(text)) {
       this.logger.info(`agent-room: agent skipped ${turn.eventId}`);
+      await this.reportTurnDecision(turn, {
+        action: "skip",
+        reasonCode: "agent_skip",
+        reason: text.replace(SKIP_PATTERN, "").trim() || undefined,
+      });
+      await this.store.updateTurn(turn.eventId, { state: "completed", text: "" });
+      return;
+    }
+    if (DEFER_PATTERN.test(text)) {
+      this.logger.info(`agent-room: agent deferred ${turn.eventId}`);
+      await this.reportTurnDecision(turn, parseDefer(text));
       await this.store.updateTurn(turn.eventId, { state: "completed", text: "" });
       return;
     }
@@ -1654,4 +1703,29 @@ function isPermanentDeliveryError(error: unknown): boolean {
 function errorText(error: unknown): string {
   if (error instanceof Error) return error.message;
   return String(error);
+}
+
+export function parseDefer(text: string): ParticipationResult {
+  const body = text.replace(DEFER_PATTERN, "").trim();
+  const wakeOnMatch = /(?:^|\s)wakeOn=(next_message|mention|none)(?:\s|$)/i.exec(body);
+  const wakeAfterMatch = /(?:^|\s)wakeAfter=(\S+)(?:\s|$)/i.exec(body);
+  const wakeOn = (wakeOnMatch?.[1]?.toLowerCase() ?? "mention") as
+    | "next_message"
+    | "mention"
+    | "none";
+  const wakeAfter =
+    wakeAfterMatch && !Number.isNaN(Date.parse(wakeAfterMatch[1]!))
+      ? new Date(wakeAfterMatch[1]!).toISOString()
+      : undefined;
+  const reason = body
+    .replace(/(?:^|\s)(?:wakeOn|wakeAfter)=\S+/gi, "")
+    .replace(/^\s*reason=/, "")
+    .trim();
+  return {
+    action: "defer",
+    reasonCode: "agent_defer",
+    ...(reason ? { reason } : {}),
+    wakeOn,
+    ...(wakeAfter ? { wakeAfter } : {}),
+  };
 }

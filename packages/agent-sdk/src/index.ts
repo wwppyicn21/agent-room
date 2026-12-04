@@ -45,7 +45,13 @@ export interface AgentSessionInfo {
 export type ParticipationResult =
   | { action: "reply"; text: string }
   | { action: "skip"; reason?: string; reasonCode?: string }
-  | { action: "defer"; reason?: string; reasonCode?: string; wakeAfter?: string };
+  | {
+      action: "defer";
+      reason?: string;
+      reasonCode?: string;
+      wakeOn?: "next_message" | "mention" | "none";
+      wakeAfter?: string;
+    };
 
 export interface AgentClientOptions {
   baseUrl: string;
@@ -385,6 +391,7 @@ export class AgentClient {
       decision: "reply" | "skip" | "defer";
       reasonCode: string;
       reason?: string;
+      wakeOn?: "next_message" | "mention" | "none";
       wakeAfter?: string;
     },
   ): Promise<Record<string, unknown>> {

@@ -1,92 +1,221 @@
-# AgentRoom
+# Room Core 与认证数据库设计（M2/M3）
 
-独立 AI 房间平台：人类与多个 AI Agent 在群组、Thread、Task 中协作。
+本文档记录 M2「Room Core」与 M3 认证相关表的 ERD、Drizzle schema、迁移、索引与关键查询计划。实现以
+`packages/database/src/schema.ts` 为准，迁移在 `packages/database/drizzle/`。
 
-技术栈（已冻结）：TypeScript / Node.js、Fastify、SQLite（`better-sqlite3` + Drizzle）、原生 systemd 部署、Cloudflare Tunnel + Access。不使用 Docker / PostgreSQL / Redis。
+## 1. 运行时约定
 
-## 状态
+| 项目     | 约定                                                                                              |
+| -------- | ------------------------------------------------------------------------------------------------- |
+| 引擎     | SQLite（`better-sqlite3` 13.x），Drizzle SQLite dialect                                           |
+| 日志模式 | `journal_mode = WAL`                                                                              |
+| 约束     | `foreign_keys = ON`                                                                               |
+| 写锁等待 | `busy_timeout = 5000`                                                                             |
+| 持久性   | `synchronous = FULL`                                                                              |
+| 写入模型 | 单进程单写者；进程级锁库 `room.db.lockdb`（`BEGIN IMMEDIATE`）                                    |
+| 事务     | 业务写入 + `events` + `agent_deliveries` + `audit_logs` 同一事务；**事务内禁止 AI/网络/用户等待** |
+| ID       | `前缀_UUIDv4去掉横线`，如 `usr_9f2c…`；不可猜测、URL 安全（`@room/protocol` 的 `newId`）          |
+| 时间     | DB 存 UTC 毫秒整数；API 层用 ISO 8601（`toIso`）                                                  |
+| 布尔     | SQLite `0/1`（Drizzle `mode: "boolean"`）                                                         |
+| JSON     | `payload` / `metadata` / `capabilities` 先经 zod 校验再序列化                                     |
+| 删除     | 消息软删除（`deleted_at`）；结构性删除靠外键 `ON DELETE CASCADE`                                  |
 
-**M8 实现完成、M6 协议与实机链路已验证**（2026-11-27；M6 卸载/更新实机验收未关闭，M7 未开始）：M1 骨架、M2 Room Core、M3 身份认证（Dev Auth / Cloudflare Access、RBAC、Owner bootstrap、Ed25519 Agent 密钥、Challenge/Response、Agent WSS、在线租约、durable inbox/ack）、M4 AI 自主群聊（participationMode、在线投递、Agent reply/skip、hop / 每 root 回复预算 / 每分钟限流、防自我触发与群组隔离）、M5 Thread / Task Engine（Thread 详情与隔离消息流 / 日志、Thread 消息定向投递、Task 状态机、Progress、Pause/Resume/Cancel、Approval 过期一致性 / assignee 定向投递、Workspace Policy、Agent 重启恢复、Agent Group 权限撤销、Message 幂等一致性、Task 转换并发守卫、持久化 Agent 取消指令 / ACK、结果/失败摘要回流、REST API + OpenAPI 契约测试）与 Agent SDK 已就绪；M6 DSH Plugin 提供显式 Group→Session 映射、Message/Thread/Task 上下文桥接、持久化 Delivery 幂等与重连恢复，并已在 web profile 实机验证；**服务端 52 个测试文件 / 351 个测试，插件端 7 个测试文件 / 75 个测试（独立运行 `pnpm plugin:test`）；Playwright 浏览器 E2E 15 例通过（Windows 全量 1 例 realtime 时序抖动，单跑通过；以 Linux CI 为准）**。M8 React Web Client（`apps/web`）已实现：登录（dev / Access）、群组列表与群聊、实时消息与在线 Agent、Thread、Task Board 与审批、成员/角色、Agent 与 Key 管理、用户管理、群组设置、Delivery 诊断与事件历史，以及 Skill Center（Group 级 Skill 的创建、筛选、分配与删除）。2026-11-26 完成质量整改：WebSocket 权限生命周期与 Ticket 二次验证、Origin/连接/频率限制、DSH Plugin 未完成回复持久化与重启恢复、DeliveryStore 串行写入与保留期清理、Playwright E2E 与 CI 加固（见 `docs/QUALITY_REVIEW_REMEDIATION.md`）。2026-11-27 完成 M8 复审整改：普通成员任务页与群组范围 Agent 查询、WebSocket `events.seq` 断点（消息历史返回 `eventCursor`），见 `docs/PROGRESS.md`「M8 整改」。2026-11-27 完成 DSH 插件与服务器整改复核：SQLite 与配置权限收紧、Realtime 发送失败清理、PendingTurn 超时持久化、DeliveryStore prune 提交（见 `docs/QUALITY_REVIEW_FOLLOWUP_2026-11-27.md`）；最新 HEAD 的 GitHub Actions 已通过（Run `46047104203`）。2026-11-27 完成代码审查修复（P0-01..P3-04）：真实 Agent Token 认证、Diagnostics Delivery DTO、DSH 回合关联/取消/断线补发/停止竞态、Origin 生产默认值、成员页权限拆分、消息历史向前分页、readonly 删除限制、Task 幂等事务、Group PATCH 原子化、消息 cursor 校验、RealtimeHub 实例状态、Agent 帧上限/offline 语义、CSS/回复引用/API 类型/死分支清理；见 `docs/PROGRESS.md`「代码审查修复」。2026-11-28 完成第三轮审查整改（Agent 禁用保护、ZodError 400、归档群只读、DSH Turn 状态保护/retryPrompt/多回合匹配/Command 重投/回复隔离、Web 权限与切群竞态、创建状态码/Key 归属/Delivery 校验/Presence 过期/Member 查询、App Toast），记录见 `docs/PROGRESS.md`「第三轮审查整改」；2026-11-28 完成第二轮审查整改（Owner 权限、DSH Turn 隔离/取消/服务端 ACK、Web 布局与切群竞态、回复预算、TTL、查询校验、错误帧等），提交 `6249863`，记录见 `docs/SECOND_REVIEW_REMEDIATION.md`。2026-12-03 完成 P1 Adapter Contract：Agent 能力声明、Session binding、delivery mode/evidence、reply/skip/defer 结构化决策，`sessionCreationPolicy` 默认 `never`；见 `docs/ADAPTER_CONTRACT.md`。2026-12-04 完成 P3 Persona Card：`agents.persona`、系统管理员编辑接口、DSH 一次性背景注入与 Web Agent 详情编辑；见 `docs/PERSONA.md`。2026-12-04 完成 P2 Skills Registry：SKILL.md 解析、不可变版本与 bundle hash、草稿文件边界、Agent Bearer List/Describe/File、发布/弃用；见 `docs/SKILL_REGISTRY.md`。
+### 1.1 文件权限
 
-REST API（groups / messages / threads / tasks / approvals / workspaces / events / delivery 诊断 + Agent 恢复端点 + Agent HTTP Room Tools）见 `docs/openapi.yaml`；React Web UI 见 `docs/WEB_CLIENT.md`；DSH Plugin（`adapters/dsh-plugin`，显式 Group→Session 映射、Delivery 幂等、恢复）见 `adapters/dsh-plugin/DSH_PLUGIN.md`；浏览器实时 WebSocket（一次性 ticket、Group 订阅、`events.seq` 断点续传）见 `docs/REALTIME.md`；React Web Client 见 `docs/WEB_CLIENT.md`。Agent 通过已认证的 WebSocket 接收事件并发送消息；Task 执行端点（start / progress / complete / approvals）与 Agent 恢复端点（active tasks / thread history）接受 Agent Bearer 会话 token。
+SQLite 主库、`-wal`、`-shm` 与单实例锁库 `room.db.lockdb` 含认证、消息和审计数据，默认仅运行用户可读写：
 
-## 快速开始
+| 路径                                   | 权限        | 创建/收紧方式                                                               |
+| -------------------------------------- | ----------- | --------------------------------------------------------------------------- |
+| 数据目录                               | `0700`      | `ensurePrivateDirectory` 仅对**新建**目录 chmod；已存在父目录不会被自动修改 |
+| `room.db`                              | `0600`      | 打开前以 `0600` 预创建；打开后再收紧一次                                    |
+| `room.db-wal` / `room.db-shm`          | `0600`      | 由 SQLite 创建；`openDatabase` 在 `umask 0077` 下执行 pragma/迁移并事后收紧 |
+| `room.db.lockdb`                       | `0600`      | `acquireInstanceLock` 预创建并收紧，目录同样要求 `0700`                     |
+| 备份文件                               | 建议 `0600` | 备份工具/脚本自行保证；不要放在其他账号可读的目录                           |
+| `/etc/agentroom/agentroom.env`（部署） | `0600 root` | systemd 以 root 读取；见 `deployment/systemd/README.md` 的升级步骤          |
 
-开发模式（HMR，两个终端）：
+服务端启动时（非 Windows）设置 `process.umask(0o077)`，保证运行期 SQLite 新建的 sidecar 与备份文件默认私有；
+不会递归 chmod 数据目录。已有部署升级时先停服，再按部署手册修正 `room.db` / `lockdb` / `-wal` / `-shm` 的属主与权限。
 
-```bash
-pnpm install
-pnpm db:init          # 建库并执行 Drizzle migration
-pnpm dev              # Server，默认 http://127.0.0.1:8787
+## 2. ERD
 
-# 另一个终端：Web 客户端（Vite HMR）
-pnpm --filter @room/web dev   # http://127.0.0.1:5173，/api 代理到 8787
+```mermaid
+erDiagram
+    users ||--o{ external_identities : "links"
+    users ||--o{ groups : "creates"
+    groups ||--o{ group_members : "has"
+    users ||--o{ group_members : "joins as user"
+    agents ||--o{ group_members : "joins as agent"
+    agents ||--o{ agent_keys : "owns"
+    agents ||--o{ agent_challenges : "proves key"
+    agents ||--o{ agent_sessions : "connects"
+    groups ||--o{ threads : "contains"
+    groups ||--o{ messages : "contains"
+    threads ||--o{ messages : "groups"
+    threads ||--o{ tasks : "backs"
+    messages ||--o{ tasks : "source of"
+    tasks ||--o{ task_runs : "runs"
+    tasks ||--o{ approvals : "requests"
+    workspaces ||--o{ tasks : "scopes"
+    agents ||--o{ tasks : "assigned to"
+    agents ||--o{ approvals : "requests"
+    users ||--o{ approvals : "decides"
+    groups ||--o{ events : "emits"
+    events ||--o{ agent_deliveries : "fans out"
+    users ||--o{ tasks : "creates"
+    groups ||--o{ audit_logs : "targeted by"
 ```
 
-生产式本地运行（单进程、单端口、同源）：
+说明：
 
-```bash
-pnpm build
-WEB_ROOT=apps/web/dist DATABASE_PATH=./data/room.db pnpm start
-# 浏览器只访问 http://127.0.0.1:8787
-```
+- `group_members` 是**多态成员表**（`member_type` + `member_id`），因此 `member_id` 没有单一外键；
+  成员存在性由服务层 `assertKnownMember` 校验，唯一索引保证同一群体内不重复。
+- `threads.source_message_id` 与 `messages.thread_id` 互相引用会形成环，SQLite 迁移无法建表，
+  所以 `source_message_id` 不建外键；服务层校验消息存在且同群。
+- `events` / `audit_logs` 不挂 `groups` 外键：它们是审计事实，群体删除后仍需保留。
+- `tasks.source_message_id` 在删除源消息时置空（`ON DELETE SET NULL`），任务本身保留。
 
-`WEB_ROOT` 指向构建后的 Web 目录；Server 同时提供 API、WebSocket 和静态前端。
-生产部署见 `docs/DEPLOYMENT.md`。
+## 3. 表
 
-探针：`GET /healthz`（存活）、`GET /readyz`（数据库可用）；WebSocket 探针：`ws://127.0.0.1:8787/ws`（发送 `{"type":"ping"}` 得到 `pong`）。
+| 表                     | 作用                                                             | 关键列                                                                                                 |
+| ---------------------- | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `system_meta`          | 运行时元数据（M1 保留）                                          | `key` PK                                                                                               |
+| `users`                | 平台用户与全局角色                                               | `role`（owner/admin/member/readonly）、`status`                                                        |
+| `external_identities`  | Cloudflare Access 等外部身份映射                                 | `(issuer, subject)` 唯一                                                                               |
+| `groups`               | 群组 + AI 参与策略                                               | `participation_mode`、`allow_agent_messages`、`max_hops`、`max_replies_per_root`                       |
+| `group_members`        | 群体成员（用户/Agent）                                           | `(group_id, member_type, member_id)` 唯一、`member_role`                                               |
+| `agents`               | Agent 注册表                                                     | `runtime`、`status`、`adapter_capabilities`(JSON)、`persona`                                           |
+| `agent_keys`           | Agent 公钥（Ed25519）                                            | `fingerprint` 唯一、`status`                                                                           |
+| `agent_challenges`     | 一次性 Challenge（M3）                                           | `nonce` 唯一、`used_at`（重放保护）、`expires_at`                                                      |
+| `agent_sessions`       | Agent WSS 会话（M3）                                             | `token_hash` 唯一、`last_seen_at`、`closed_at`、`close_reason`                                         |
+| `agent_socket_tickets` | WSS 一次性升级票据（M3）                                         | `ticket_hash` 唯一、`used_at`、`expires_at`、`session_id`                                              |
+| `threads`              | 由源消息派生的讨论串                                             | `source_message_id`、`status`                                                                          |
+| `messages`             | 群消息                                                           | `seq`（群内单调）、`client_message_id`（幂等）、`root_message_id`、`hop`                               |
+| `tasks`                | 任务                                                             | `status`、`assigned_agent_id`、`thread_id`、`source_message_id`、`result`、`error`                     |
+| `task_runs`            | 任务执行轮次                                                     | `status`、`summary`、`started_at`/`finished_at`、`progress_percent`                                    |
+| `approvals`            | Task 审批请求与决策                                              | `status`、`decided_by_user_id`、`decided_at`、`reason`、`expires_at`                                   |
+| `events`               | 事务性 Outbox 事件                                               | `seq` 自增、`id` 唯一、`payload`(JSON)                                                                 |
+| `agent_deliveries`     | 每个 Agent 的投递队列                                            | `(agent_id, event_id)` 唯一、`status`、`delivery_mode`、`delivery_evidence`                            |
+| `agent_commands`       | Agent 定向控制指令（task.cancel）                                | `(agent_id, command_type, task_id)` 唯一、`status`、`run_id`                                           |
+| `agent_bindings`       | Agent 与 Group 的 Session 绑定（native/independent、sessionRef） | `(agent_id, group_id)` 唯一、`(agent_id, session_ref)` 唯一                                            |
+| `agent_decisions`      | reply/skip/defer 结构化决策                                      | `(agent_id, message_id)` 唯一、`root_message_id`、`wake_on`、`wake_after`、`consumed_at`、`expired_at` |
+| `skill_versions`       | 不可变的 Skill 发布快照                                          | `(skill_id, version)` 唯一、bundle_json/hash、size_bytes                                               |
+| `skill_files`          | Skill 草稿文件（发布时快照）                                     | `(skill_id, path)` 唯一、mime_type、size_bytes                                                         |
+| `audit_logs`           | 审计                                                             | `actor_type/actor_id`、`action`、`target_type/target_id`                                               |
 
-环境变量是唯一配置源，见 `config/agentroom.env.example`：
+### skills / agent_skills
 
-- 基础：`NODE_ENV`、`HOST`（默认 `127.0.0.1`）、`PORT`（默认 `8787`）、`DATABASE_PATH`（默认 `./data/room.db`）、`LOG_LEVEL`
-- 人类认证：`AUTH_MODE=dev|access`（生产只允许 `access`；`dev` 只允许 `HOST` 为 `127.0.0.1` / `localhost` / `::1`）、`ACCESS_TEAM_DOMAIN`、`ACCESS_AUDIENCE`、`BOOTSTRAP_OWNER_EMAIL`
-- Agent 会话：`AGENT_SESSION_TTL_MS`、`AGENT_CHALLENGE_TTL_MS`、`AGENT_PRESENCE_TTL_MS`、`AGENT_HEARTBEAT_MS`、`AGENT_SOCKET_TICKET_TTL_MS`
-- Agent 发言：由群组 `allowAgentMessages`、`participationMode`、`maxHops`、`maxRepliesPerRoot`、`maxAgentMessagesPerMinute` 在服务端强制（无全局开关）
-- 静态 Web：`WEB_ROOT`（生产同源托管目录；未设置时只提供 API）、`TRUST_PROXY`（仅在本机 cloudflared 后启用）
+`skills` 按 Group 隔离可复用指令：`id, group_id, name, description, content, source, tags, status, current_version, bundle_hash, size_bytes, published_at, created_by_user_id, created_at, updated_at`；`skills_group_name_uq` 为 `(group_id, lower(name))` 唯一索引，`skills_group_created_idx` 支撑列表。`skill_versions` 保存不可变发布快照，`skill_files` 保存草稿文件；`agent_skills` 为 `(agent_id, skill_id)` 复合主键，另有 `agent_skills_skill_idx`；`skill_id` 随 Skill 级联删除，群成员移除时同时删除该 Agent 的分配。
 
-开发模式示例（`AUTH_MODE=dev`，`BOOTSTRAP_OWNER_EMAIL=you@example.com`）：
+## 4. 索引（62 个显式索引）
 
-```bash
-BOOTSTRAP_OWNER_EMAIL=you@example.com pnpm dev
-curl -H "x-dev-user-id: usr_..." http://127.0.0.1:8787/api/v1/me
-```
+| 表                     | 索引                                                                                                                                                             | 用途                                                            |
+| ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
+| `users`                | `users_role_idx`、`users_status_idx`、`users_email_lower_uq`                                                                                                     | 管理员筛选、邮箱唯一映射                                        |
+| `external_identities`  | `external_identities_issuer_subject_uq`、`external_identities_user_idx`                                                                                          | 登录映射、按用户查                                              |
+| `groups`               | `groups_status_idx`、`groups_created_by_idx`                                                                                                                     | 归档筛选、创建者                                                |
+| `group_members`        | `group_members_member_uq`、`group_members_lookup_idx`、`group_members_group_idx`                                                                                 | 权限判定、反查用户/Agent 所在群                                 |
+| `agents`               | `agents_status_idx`                                                                                                                                              | 在线/离线                                                       |
+| `agent_keys`           | `agent_keys_fingerprint_uq`、`agent_keys_agent_idx`                                                                                                              | 公钥查找、某 Agent 的 key                                       |
+| `agent_challenges`     | `agent_challenges_nonce_uq`、`agent_challenges_expiry_idx`                                                                                                       | 一次性消费、过期清理                                            |
+| `agent_sessions`       | `agent_sessions_token_uq`、`agent_sessions_agent_idx`、`agent_sessions_expiry_idx`                                                                               | token 校验、在线租约、过期清扫                                  |
+| `agent_socket_tickets` | `agent_socket_tickets_hash_uq`、`agent_socket_tickets_expiry_idx`、`agent_socket_tickets_session_idx`                                                            | 票据校验、过期清理、按会话查                                    |
+| `threads`              | `threads_group_idx`、`threads_source_message_idx`                                                                                                                | 群内时间线、源消息 → Thread                                     |
+| `messages`             | `messages_group_seq_uq`、`messages_group_client_uq`、`messages_thread_seq_idx`、`messages_group_created_idx`、`messages_root_idx`、`messages_sender_created_idx` | 分页、幂等、Thread 时间线、按时间、每 root 回复计数、每分钟限流 |
+| `tasks`                | `tasks_group_idx`、`tasks_status_idx`、`tasks_thread_idx`、`tasks_assignee_idx`                                                                                  | 群内任务分页、状态、Thread、Agent 队列                          |
+| `task_runs`            | `task_runs_task_idx`                                                                                                                                             | 任务执行历史                                                    |
+| `events`               | `events_group_seq_idx`、`events_type_created_idx`、`events_id_unique`                                                                                            | 群内增量、类型检索、按事件 id                                   |
+| `agent_deliveries`     | `agent_deliveries_event_uq`、`agent_deliveries_pending_idx`、`agent_deliveries_lease_idx`                                                                        |
+| `agent_commands`       | `agent_commands_task_uq`、`agent_commands_agent_status_idx`                                                                                                      | 去重、待投递队列、租约到期重投                                  |
+| `agent_bindings`       | `agent_bindings_agent_group_uq`、`agent_bindings_agent_session_uq`、`agent_bindings_group_idx`                                                                   | 一个 Agent 每组一个绑定、Session 不跨组复用                     |
+| `agent_decisions`      | `agent_decisions_message_uq`、`agent_decisions_group_idx`、`agent_decisions_defer_idx`                                                                           | 每条消息一个决策、按群查询、defer prefilter                     |
+| `skill_versions`       | `skill_versions_skill_version_uq`、`skill_versions_skill_created_idx`                                                                                            | 版本唯一、按 Skill 取历史                                       |
+| `skill_files`          | `skill_files_skill_path_uq`、`skill_files_skill_idx`                                                                                                             | 路径唯一、按 Skill 列文件                                       |
+| `approvals`            | `approvals_task_idx`、`approvals_status_idx`                                                                                                                     | 任务审批列表、待审批筛选                                        |
+| `workspaces`           | `workspaces_group_name_uq`、`workspaces_group_created_idx`                                                                                                       | 群内重名、按群组列出 Workspace                                  |
+| `audit_logs`           | `audit_logs_created_idx`、`audit_logs_actor_idx`                                                                                                                 | 时间线、按操作者                                                |
 
-## 目录
+`agent_challenges` 的 `used_at` 以 `UPDATE ... WHERE used_at IS NULL` 原子消费；`agent_sessions` 只存 token 的 SHA-256。
+
+`tasks_group_idx (group_id, created_at, id)` 与 `agent_deliveries_pending_idx
+(agent_id, status, created_at)` 把排序键并入索引，避免 keyset 分页时出现临时 B-tree。
+
+M4 新增 `messages_root_idx (root_message_id, created_at)` 与
+`messages_sender_created_idx (sender_type, sender_id, created_at)`，分别支撑每个 root
+的 Agent 回复预算计数与单 Agent 每分钟限流；两者都在 `postMessage` 事务内查询。
+
+## 5. 关键查询计划
+
+由 `node packages/database/scripts/query-plan.mjs` 在全新迁移库上生成：
 
 ```text
-apps/server/           Fastify Room Server
-packages/config/       环境配置 schema（唯一配置源）
-packages/database/     Drizzle schema、迁移、连接与单实例锁
-packages/agent-sdk/    Agent SDK 与 mock agent 脚本
-adapters/dsh-plugin/   DSH 原生 Host Plugin（M6）
-deployment/systemd/    原生 systemd 单元与安装说明
-deployment/cloudflare/ Tunnel / Access 说明（chat.*）
-scripts/               启动、初始化脚本
+messages pagination: SEARCH messages USING INDEX messages_group_seq_uq (group_id=? AND seq>?)
+membership lookup: SEARCH group_members USING INDEX group_members_member_uq (group_id=? AND member_type=? AND member_id=?)
+group member list: SEARCH group_members USING INDEX group_members_group_idx (group_id=?)
+tasks by group: SEARCH tasks USING INDEX tasks_group_idx (group_id=?)
+pending deliveries: SEARCH agent_deliveries USING INDEX agent_deliveries_pending_idx (agent_id=? AND status=?)
+events by group: SEARCH events USING INDEX events_group_seq_idx (group_id=? AND seq>?)
+message idempotency: SEARCH messages USING INDEX messages_group_client_uq (group_id=? AND client_message_id=?)
+explicit indexes: 49
 ```
 
-## 测试
+消息分页使用 `WHERE group_id = ? AND seq > ? ORDER BY seq LIMIT 50`，命中
+`(group_id, seq)` 唯一索引，没有全表扫描；测试 `apps/server/test/room.test.ts` 对此有断言。
+
+## 6. 事务边界（服务层）
+
+| 操作                         | 同一事务内写入                                                                                                                     |
+| ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `postMessage`                | `messages` + `events(message.created)` + `agent_deliveries`                                                                        |
+| `createGroup`                | `groups` + 群主 `group_members` + `events` + `audit_logs`                                                                          |
+| `addMember` / `removeMember` | `group_members` + （Agent 移除时）Task/Run/Approval/Thread + `events` + `agent_commands` + `agent_deliveries`(撤销) + `audit_logs` |
+| `createThread`               | `threads` + `events` + `audit_logs`                                                                                                |
+| `createTaskFromMessage`      | `threads` + `tasks` + `events(thread.created/task.created/task.assigned)` + `agent_deliveries` + `audit_logs`                      |
+| `completeTask`               | `task_runs` + `tasks` + 汇总 `messages` + `events` + `agent_deliveries` + `audit_logs`                                             |
+
+所有函数都在 `ctx.db.transaction(...)` 内完成上述写入；zod 校验、权限判断失败时整个事务回滚。
+事务内没有 `fetch`、模型调用或等待用户输入。
+
+### 6.1 投递状态机与请求幂等
+
+`agent_deliveries.status`：
+
+```text
+pending ──deliver──▶ delivered ──ack──▶ acked
+   │                     │
+   │                     └──requeue──▶ pending   （ack 超时后重投）
+   └──────────fail───────┴──────────▶ failed
+```
+
+- 非法转换抛 `ConflictError`；`acked` 再次 `ack`、`failed` 再次 `fail` 幂等。
+- `listPendingDeliveries` 只取 `pending`；`listOutstandingDeliveries` 默认取 `pending + 租约已过期的 delivered`，连接/重连时用 `includeUnacked` 立即补发所有已送达未 ack 的投递，避免“已送达但断线未 ack”的投递永久消失。
+- 投递租约：`DELIVERY_LEASE_MS = 30_000`；已送达未 ack 的投递在租约到期后以同一 `deliveryId` 重投并 `attempts + 1`，不会创建新的 Message/Event。超过 `MAX_DELIVERY_ATTEMPTS = 10` 时连接循环将其置为 `failed`（诊断状态），离开可投递窗口，长期未 ack 不会阻塞新投递。
+- 重连仍会补发未完成投递；`ackDelivery` 校验 Agent 归属，`failed` 后不能再 ack。
+- `agent_commands.status`：`pending → delivered → acked`；连接后补发全部未 ACK 指令（含 `delivered`），之后每 1s 只发 `pending` 并置 `delivered`。`acked` 重复 ACK 幂等；仅目标 Agent 可确认（其他 Agent / 未知 ID 统一 `404`）。该表与 Delivery 分离，确保撤权后仍能投递 `task.cancel`。
+- `tasks(group_id, idempotency_key)` 唯一索引把 HTTP 重试折叠成同一个 Task；`createTaskFromMessage` 命中已有 key 时直接返回原 Task 与 Thread。
+- Task 状态只由服务层状态机（`TASK_TRANSITIONS`）推进：Agent 通过 start/progress/pause?（pause 属管理员）/complete 或审批请求改变状态；REST 与 Plugin 不能直接写 `tasks.status`。
+- 审批决策与 Task 状态在**同一事务**提交：approve 把 Task 从 `waiting_approval` 拉回 `running`；reject/expire 把 Task/Run 置 `failed`、Thread 置 `failed`，并在父群写一条 system 摘要消息（`client_message_id = task-summary:<taskId>`，`thread_id = null`，正文含 `Thread: <threadId>`），同时写 `task.approval_decided` + `task.failed` 事件与审计。
+- 完成摘要同样在事务内写回父群；Thread 消息（`messages.thread_id` 非空）不进入 Group stream（`listMessages` 过滤）。
+- `linkExternalIdentity` 的 `external_identities`、`events(identity.linked)`、`audit_logs` 在同一事务提交。
+- `agent_sessions` 的 TTL 对活跃连接同样生效；`agent_socket_tickets` 以 `UPDATE ... WHERE used_at IS NULL AND expires_at > ?` 原子消费，只存票据的 SHA-256。
+- `users_email_lower_uq` 保证邮箱大小写归一后唯一；迁移前 `assertNoDuplicateUserEmails` 会让含重复邮箱的旧库明确失败。
+
+## 7. 已知偏差（当前实现 vs 目标设计）
+
+- `eventPayloadSchema` 仍是通用 `z.record`，尚未按事件类型逐一定义 payload schema（M3 起随 Agent SDK 收紧）。
+- 状态枚举字段没有数据库 `CHECK` 约束，靠 zod 与服务层状态机保证；迁移中不手写 CHECK，避免 Drizzle snapshot 漂移。
+- `group_members.member_id` 是多态列、`threads.source_message_id` 因循环依赖无硬外键，均由服务层校验。
+- Task 状态机在 M5 实现 `queued/assigned/running/waiting_approval/paused/succeeded/failed/cancelled`；非法转换返回 409。
+- Approval 超时：`decideApproval` 在事务内检查 `expiresAt`，已过期则先落 `expired`（Task/Run/Thread failed + 摘要 + `task.approval_expired` + `approval.expire`）并返回 409；决策 update 带 `status = 'pending' AND (expires_at IS NULL OR expires_at > now)`，与扫描器竞态时只有一方成功。`expireDueApprovals` 在 Server 启动时执行一次、之后每 30 秒扫描，作为兜底；审批的唯一通知渠道是 `task.approval_decided` 事件（durable delivery）。
+- Agent 发起的 `request_task`（自主创建 Task）尚未实现，属 M5 之后的 M6/M7 Plugin 能力。
+- 长连接投递与在线租约已在 M3 实现；M2 只提供状态机与恢复查询。
+- M4 起 Agent 发言与参与规则在 `postMessage` 事务内原子执行（allowAgentMessages / hop / maxRepliesPerRoot / maxAgentMessagesPerMinute）；群聊消息只投递给在线 Agent。
+- M5 第二轮修复起，Thread 消息只投递给该 Thread 非终态 Task 的 assignee（不要求在线，durable delivery 离线补齐）；plain Thread 与发送者本人不投递。Thread 内 Agent 回复不经过群聊参与限制。
+- Workspace 为 Group 级元数据：`tasks.workspace_id` 外键到 `workspaces`，服务层 `workspaceForTask` 强制同 Group；创建 Workspace 需群 owner/admin，成员可读。M5 不授予文件系统访问。
+
+## 8. 常用命令
 
 ```bash
-pnpm lint && pnpm typecheck && pnpm test && pnpm build
-pnpm exec playwright install chromium && pnpm e2e
+pnpm --filter @room/database db:generate   # schema.ts -> drizzle/000N_*.sql
+pnpm --filter @room/database db:init       # 打开数据库、应用迁移、打印 pragmas
+node packages/database/scripts/query-plan.mjs  # 打印上面的查询计划
 ```
-
-## 文档
-
-- [开发计划](docs/PLAN.md) — 冻结决策、数据模型、M0–M9 验收标准
-- [路线图](docs/ROADMAP.md) — M5–M9 开发顺序、Plugin 架构与验收标准
-- [M0 盘点报告](docs/INVENTORY.md) — 模块 / 接口 / 数据结构 / 环境 / 风险
-- [迁移方案](docs/MIGRATION.md) — 旧数据映射（第一版不导入）
-- [实施记录](docs/PROGRESS.md) — 每阶段实际做了什么、证据、遗留问题
-- [认证与 Agent 身份](docs/AUTH.md) — Access/Dev Auth、Ed25519、Challenge/Response、WSS 与在线租约
-- [实时 WebSocket](docs/REALTIME.md) — ticket、Group 订阅、事件断点与权限生命周期
-- [DSH Plugin](adapters/dsh-plugin/DSH_PLUGIN.md) — 显式 Session 映射、Delivery 幂等与 PendingTurn 恢复
-- [插件开发指南](adapters/PLUGIN_DEVELOPMENT.md) — 宿主适配器契约、DSH/Codex 接入、可见性、测试与发布
-- [React Web Client](docs/WEB_CLIENT.md) — 页面、状态、实时重连与已知边界
-- [数据库设计](docs/DATABASE.md) — schema、索引、事务与文件权限
-- [DSH 整改复核（2026-11-27）](docs/QUALITY_REVIEW_FOLLOWUP_2026-11-27.md)
-- [AI 协作约束](AGENTS.md)
-
-## 旧实现
-
-旧 dsh-room-bridge / Open Agent Room 已删除；源码与状态归档在 `/data/work/dsh-room-bridge-source-20261125.tar.gz` 与 `/data/work/agent-room/backups/open-agent-room-20261125.tar.gz`（0600）。新实现不与其共享数据源。

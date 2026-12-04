@@ -1,5 +1,5 @@
-import { and, eq, isNull, sql } from "drizzle-orm";
-import { agents, groupMembers, messages, type GroupRow } from "@room/database";
+import { and, desc, eq, isNotNull, isNull, lte, sql } from "drizzle-orm";
+import { agentDecisions, agents, groupMembers, messages, type GroupRow } from "@room/database";
 import type { EventRow, MessageRow } from "@room/database";
 import type { RoomContext, RoomDb } from "./context.js";
 import { RateLimitError } from "./errors.js";
@@ -86,7 +86,7 @@ export function assertAgentRateLimit(
   }
 }
 
-function mentions(content: string, displayName: string): boolean {
+export function mentions(content: string, displayName: string): boolean {
   const escaped = displayName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   return new RegExp(`(?<![\\p{L}\\p{N}_])@${escaped}(?![\\p{L}\\p{N}_])`, "iu").test(content);
 }
@@ -186,4 +186,65 @@ export function participationReasonOf(error: unknown): string | null {
   if (error instanceof RateLimitError) return "rate_limit";
   const reason = (error as { participationReason?: unknown } | null)?.participationReason;
   return typeof reason === "string" ? reason : null;
+}
+
+/**
+ * Deterministic prefilter for a deferred agent. A defer decision is scoped to
+ * the Group; next_message/mention wake it immediately, defer_until bounds it.
+ * Consuming a defer is recorded so it cannot retrigger forever.
+ */
+export function isAgentDeferred(
+  db: RoomDb,
+  input: {
+    agentId: string;
+    displayName: string;
+    groupId: string;
+    message: MessageRow;
+    content: string;
+    now: number;
+  },
+): boolean {
+  const active = db
+    .select()
+    .from(agentDecisions)
+    .where(
+      and(
+        eq(agentDecisions.agentId, input.agentId),
+        eq(agentDecisions.groupId, input.groupId),
+        eq(agentDecisions.decision, "defer"),
+        isNull(agentDecisions.consumedAt),
+        isNull(agentDecisions.expiredAt),
+      ),
+    )
+    .orderBy(desc(agentDecisions.createdAt))
+    .get();
+  if (!active) return false;
+  const wokenByMention = active.wakeOn === "mention" && mentions(input.content, input.displayName);
+  const wokenByNext = active.wakeOn === "next_message";
+  const wokenByDeadline = active.wakeAfter !== null && input.now >= active.wakeAfter;
+  if (wokenByMention || wokenByNext || wokenByDeadline) {
+    db.update(agentDecisions)
+      .set({ consumedAt: input.now })
+      .where(and(eq(agentDecisions.id, active.id), isNull(agentDecisions.consumedAt)))
+      .run();
+    return false;
+  }
+  return true;
+}
+
+/** Mark deadline-bounded defers that can no longer wake as expired. */
+export function expireDeferredDecisions(db: RoomDb, now: number): number {
+  return db
+    .update(agentDecisions)
+    .set({ expiredAt: now })
+    .where(
+      and(
+        eq(agentDecisions.decision, "defer"),
+        isNull(agentDecisions.consumedAt),
+        isNull(agentDecisions.expiredAt),
+        isNotNull(agentDecisions.wakeAfter),
+        lte(agentDecisions.wakeAfter, now),
+      ),
+    )
+    .run().changes;
 }

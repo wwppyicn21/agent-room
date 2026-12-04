@@ -234,6 +234,16 @@ export function recordAgentDecision(
     throw new NotFoundError(`message ${input.messageId} not found in group ${input.groupId}`);
   }
   const wakeAfter = input.body.wakeAfter ? Date.parse(input.body.wakeAfter) : null;
+  if (input.body.decision === "defer") {
+    if (!input.body.wakeOn && wakeAfter === null) {
+      throw new ValidationError("defer requires wakeOn or wakeAfter");
+    }
+    if (wakeAfter !== null && wakeAfter <= ctx.now()) {
+      throw new ValidationError("defer wakeAfter must be in the future");
+    }
+  } else if (input.body.wakeOn || wakeAfter !== null) {
+    throw new ValidationError("wakeOn/wakeAfter are only valid for defer");
+  }
   const existing = ctx.db
     .select()
     .from(agentDecisions)
@@ -259,9 +269,11 @@ export function recordAgentDecision(
       agentId: input.agentId,
       groupId: input.groupId,
       messageId: input.messageId,
+      rootMessageId: message.rootMessageId ?? message.id,
       decision: input.body.decision,
       reasonCode: input.body.reasonCode,
       reason: input.body.reason ?? null,
+      wakeOn: input.body.wakeOn ?? null,
       wakeAfter,
       createdAt: now,
     })
@@ -275,6 +287,8 @@ export function recordAgentDecision(
       agentId: input.agentId,
       decision: input.body.decision,
       reasonCode: input.body.reasonCode,
+      wakeOn: input.body.wakeOn ?? null,
+      wakeAfter: wakeAfter === null ? null : new Date(wakeAfter).toISOString(),
     },
     createdAt: now,
   });
@@ -312,4 +326,47 @@ export function listAgentDecisions(
     .orderBy(asc(agentDecisions.createdAt))
     .limit(limit)
     .all();
+}
+
+export interface DecisionStats {
+  total: number;
+  byDecision: { reply: number; skip: number; defer: number };
+  byReasonCode: { reasonCode: string; count: number }[];
+  activeDefer: number;
+  expired: number;
+}
+
+/** Aggregate decision counts for Web diagnostics; skip is never a public message. */
+export function decisionStats(
+  ctx: RoomContext,
+  input: { groupId: string; actorUserId: string },
+): DecisionStats {
+  requireGroupManager(ctx.db, input.groupId, { type: "user", id: input.actorUserId });
+  const rows = ctx.db
+    .select()
+    .from(agentDecisions)
+    .where(eq(agentDecisions.groupId, input.groupId))
+    .all();
+  const byDecision = { reply: 0, skip: 0, defer: 0 };
+  const reasons = new Map<string, number>();
+  let activeDefer = 0;
+  let expired = 0;
+  for (const row of rows) {
+    byDecision[row.decision] += 1;
+    reasons.set(row.reasonCode, (reasons.get(row.reasonCode) ?? 0) + 1);
+    if (row.expiredAt !== null) expired += 1;
+    if (row.decision === "defer" && row.consumedAt === null && row.expiredAt === null) {
+      activeDefer += 1;
+    }
+  }
+  return {
+    total: rows.length,
+    byDecision,
+    byReasonCode: [...reasons.entries()]
+      .map(([reasonCode, count]) => ({ reasonCode, count }))
+      .sort((a, b) => b.count - a.count)
+      .slice(0, 20),
+    activeDefer,
+    expired,
+  };
 }
