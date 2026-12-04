@@ -209,6 +209,39 @@ export const agentDeliveryContextSchema = z.object({
 });
 export type AgentDeliveryContext = z.infer<typeof agentDeliveryContextSchema>;
 
+export const proposalTypeSchema = z.enum(["offer_help", "propose_task"]);
+export type ProposalType = z.infer<typeof proposalTypeSchema>;
+
+export const proposalComplexitySchema = z.enum(["small", "medium", "large"]);
+export type ProposalComplexity = z.infer<typeof proposalComplexitySchema>;
+
+export const proposalSuggestedAgentSchema = z.object({
+  agentId: z.string().trim().min(1).max(64),
+  reason: z.string().trim().max(500).optional(),
+});
+
+export const proposalCreateBodySchema = z
+  .object({
+    type: proposalTypeSchema,
+    sourceMessageId: z.string().trim().min(1).max(64),
+    title: z.string().trim().min(1).max(200).optional(),
+    goal: z.string().trim().min(1).max(2_000),
+    suggestedAgents: z.array(proposalSuggestedAgentSchema).max(20).optional(),
+    acceptanceCriteria: z.array(z.string().trim().min(1).max(500)).max(20).optional(),
+    expectedOutput: z.string().trim().max(2_000).optional(),
+    estimatedComplexity: proposalComplexitySchema.optional(),
+  })
+  .strict();
+export type ProposalCreateBody = z.infer<typeof proposalCreateBodySchema>;
+
+export const proposalDecisionBodySchema = z
+  .object({
+    reason: z.string().trim().max(1_000).optional(),
+    workspaceId: z.string().trim().min(1).max(64).optional(),
+  })
+  .strict();
+export type ProposalDecisionBody = z.infer<typeof proposalDecisionBodySchema>;
+
 export const agentServerMessageSchema = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("hello"),

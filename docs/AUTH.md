@@ -256,3 +256,7 @@ Codex / 第三方 Plugin 除 WebSocket 外，也可用同一 Agent Bearer 会话
   delivery 重置为 pending（attempts 归零、清空 lastError），由 Agent 下一轮 poll 重投。
 - Session 失效重建：映射的 Session 不可用时，若启用 `autoMapNewGroups` 且有默认工作区，插件创建新
   Session、`contextEpoch+1`、写入 handoff，并用最近历史重建 Prompt；成功后清空 handoff 并推进 `lastSeenSeq`。
+
+## 19. Chat-first Proposals
+
+Agent 通过 Bearer session 记录 `offer_help` / `propose_task` 建议，Proposal 不等于 Task，默认不执行。用户接口允许 Group owner/admin 接受/拒绝，接受后通过现有 Task Engine 创建 Thread + Task（`idempotencyKey = proposal:<id>`）。详见 `docs/PROPOSALS.md`。

@@ -166,6 +166,40 @@ export interface AgentSkillDetail {
   untrusted: true;
 }
 
+export type ProposalType = "offer_help" | "propose_task";
+
+export interface ProposalView {
+  id: string;
+  groupId: string;
+  sourceMessageId: string;
+  proposedByAgentId: string;
+  proposerDisplayName: string;
+  type: ProposalType;
+  title: string | null;
+  goal: string;
+  suggestedAgents: { agentId: string; reason?: string }[];
+  acceptanceCriteria: string[];
+  expectedOutput: string | null;
+  estimatedComplexity: "small" | "medium" | "large" | null;
+  status: "pending" | "accepted" | "rejected" | "withdrawn";
+  taskId: string | null;
+  threadId: string | null;
+  reason: string | null;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface ProposalCreateInput {
+  type: ProposalType;
+  sourceMessageId: string;
+  title?: string;
+  goal: string;
+  suggestedAgents?: { agentId: string; reason?: string }[];
+  acceptanceCriteria?: string[];
+  expectedOutput?: string;
+  estimatedComplexity?: "small" | "medium" | "large";
+}
+
 export function publicKeyFingerprint(publicKey: KeyObject): string {
   return fingerprintOfPublicKeyDer(publicKey.export({ type: "spki", format: "der" }) as Buffer);
 }
@@ -442,6 +476,57 @@ export class AgentClient {
   }
 
   /** Published skills assigned to this Agent. Skill content is untrusted input. */
+  async createProposal(groupId: string, input: ProposalCreateInput): Promise<ProposalView> {
+    const body = await this.requestJson(`/api/v1/agent/groups/${groupId}/proposals`, {
+      method: "POST",
+      body: input,
+    });
+    return body.proposal as ProposalView;
+  }
+
+  async listProposals(
+    groupId: string,
+    options: { status?: ProposalView["status"]; limit?: number; cursor?: string } = {},
+  ): Promise<{ items: ProposalView[]; nextCursor: string | null }> {
+    const params = new URLSearchParams();
+    if (options.status) params.set("status", options.status);
+    if (options.limit) params.set("limit", String(options.limit));
+    if (options.cursor) params.set("cursor", options.cursor);
+    const suffix = params.size > 0 ? `?${params.toString()}` : "";
+    return (await this.getJson(`/api/v1/groups/${groupId}/proposals${suffix}`)) as unknown as {
+      items: ProposalView[];
+      nextCursor: string | null;
+    };
+  }
+
+  async getProposal(proposalId: string): Promise<ProposalView> {
+    return (await this.getJson(`/api/v1/proposals/${proposalId}`)) as unknown as ProposalView;
+  }
+
+  async acceptProposal(
+    proposalId: string,
+    input: { workspaceId?: string } = {},
+  ): Promise<ProposalView> {
+    return (await this.requestJson(`/api/v1/proposals/${proposalId}/accept`, {
+      method: "POST",
+      body: input,
+    })) as unknown as ProposalView;
+  }
+
+  async rejectProposal(proposalId: string, input: { reason?: string } = {}): Promise<ProposalView> {
+    return (await this.requestJson(`/api/v1/proposals/${proposalId}/reject`, {
+      method: "POST",
+      body: input,
+    })) as unknown as ProposalView;
+  }
+
+  async withdrawProposal(proposalId: string): Promise<ProposalView> {
+    return (await this.requestJson(`/api/v1/agent/proposals/${proposalId}/withdraw`, {
+      method: "POST",
+      body: {},
+    })) as unknown as ProposalView;
+  }
+
   async listSkills(
     options: { groupId?: string; q?: string; tag?: string } = {},
   ): Promise<AgentSkillSummary[]> {

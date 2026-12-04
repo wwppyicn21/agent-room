@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Agent Room API
-  version: 0.9.1
+  version: 0.9.2
   description: |
     M5 surface: groups, messages, threads, tasks, approvals and events.
     M8 server prerequisite: one-time tickets for the browser realtime WebSocket
@@ -1270,6 +1270,93 @@ paths:
       responses:
         "200": { description: Thread messages }
         "403": { $ref: "#/components/responses/Error" }
+
+  /api/v1/agent/groups/{groupId}/proposals:
+    post:
+      summary: Record an offer_help or propose_task suggestion
+      security: [{ agentBearer: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [type, sourceMessageId, goal]
+              properties:
+                type: { type: string, enum: [offer_help, propose_task] }
+                sourceMessageId: { type: string }
+                title: { type: string, maxLength: 200 }
+                goal: { type: string, maxLength: 2000 }
+                suggestedAgents:
+                  type: array
+                  maxItems: 20
+                  items:
+                    type: object
+                    required: [agentId]
+                    properties:
+                      agentId: { type: string }
+                      reason: { type: string, maxLength: 500 }
+                acceptanceCriteria:
+                  type: array
+                  maxItems: 20
+                  items: { type: string, maxLength: 500 }
+                expectedOutput: { type: string, maxLength: 2000 }
+                estimatedComplexity: { type: string, enum: [small, medium, large] }
+      responses:
+        "201": { description: Proposal recorded }
+        "409": { description: This Agent already proposed on the message }
+  /api/v1/groups/{groupId}/proposals:
+    get:
+      summary: List Group proposals
+      parameters:
+        - { name: status, in: query, schema: { type: string, enum: [pending, accepted, rejected, withdrawn] } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100 } }
+        - { name: cursor, in: query, schema: { type: string } }
+      responses:
+        "200": { description: Proposal page }
+        "403": { description: Not a Group member }
+  /api/v1/proposals/{proposalId}:
+    get:
+      summary: Read one proposal
+      responses:
+        "200": { description: Proposal }
+        "404": { description: Not found }
+  /api/v1/proposals/{proposalId}/accept:
+    post:
+      summary: Accept a proposal and create its Task/Thread
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                workspaceId: { type: string }
+      responses:
+        "200": { description: Accepted proposal with taskId/threadId }
+        "403": { description: Group manager required }
+        "409": { description: Proposal is not pending }
+  /api/v1/proposals/{proposalId}/reject:
+    post:
+      summary: Reject a proposal
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason: { type: string, maxLength: 1000 }
+      responses:
+        "200": { description: Rejected proposal }
+        "403": { description: Group manager required }
+  /api/v1/agent/proposals/{proposalId}/withdraw:
+    post:
+      summary: Withdraw your own pending proposal
+      security: [{ agentBearer: [] }]
+      responses:
+        "200": { description: Withdrawn proposal }
+        "409": { description: Proposal is not pending }
 
 components:
   parameters:

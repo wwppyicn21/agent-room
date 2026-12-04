@@ -22,6 +22,7 @@ import { registerAgent } from "../src/modules/agents.js";
 import { createRoomContext, type RoomContext } from "../src/modules/context.js";
 import { addMember, createGroup, removeMember } from "../src/modules/groups.js";
 import { createUser } from "../src/modules/users.js";
+import { postMessage } from "../src/modules/messages.js";
 
 interface Harness {
   app: FastifyInstance;
@@ -37,7 +38,11 @@ async function setup(): Promise<Harness> {
   const directory = mkdtempSync(join(tmpdir(), "room-http-"));
   const database = openDatabase({ path: join(directory, "room.db"), migrationsFolder });
   const ctx = createRoomContext(database);
-  const owner = createUser(ctx, { displayName: "owner", role: "owner" }).id;
+  const owner = createUser(ctx, {
+    displayName: "owner",
+    role: "owner",
+    email: "owner@example.com",
+  }).id;
   const app = await buildApp({
     config: loadConfig({ LOG_LEVEL: "silent", AUTH_MODE: "dev" }),
     database,
@@ -992,5 +997,49 @@ describe("M5 review fix 3 REST revocation", () => {
       headers: { authorization: `Bearer ${outsiderToken}` },
     });
     expect(denied.statusCode).toBe(404);
+  });
+
+  it("records an agent proposal over HTTP and accepts it into a task", async () => {
+    const { app, ctx, owner } = await setup();
+    const group = createGroup(ctx, { createdByUserId: owner, name: "proposal-room" });
+    const agent = registerAgent(ctx, {
+      displayName: "alpha",
+      runtime: "test",
+      actorUserId: owner,
+    });
+    addMember(ctx, {
+      groupId: group.id,
+      actorUserId: owner,
+      memberType: "agent",
+      memberId: agent.id,
+    });
+    const messageId = postMessage(ctx, {
+      groupId: group.id,
+      actor: { type: "user", id: owner },
+      content: "we should write the release checklist",
+    }).id;
+    const created = await app.inject({
+      method: "POST",
+      url: `/api/v1/agent/groups/${group.id}/proposals`,
+      headers: { authorization: `Bearer ${agentToken(ctx, agent.id)}` },
+      payload: {
+        type: "propose_task",
+        sourceMessageId: messageId,
+        title: "Release checklist",
+        goal: "Write it.",
+      },
+    });
+    expect(created.statusCode).toBe(200);
+    const proposalId = created.json().proposal.id as string;
+    const accepted = await app.inject({
+      method: "POST",
+      url: `/api/v1/proposals/${proposalId}/accept`,
+      headers: { "x-dev-user-email": "owner@example.com" },
+      payload: {},
+    });
+    expect(accepted.statusCode).toBe(200);
+    expect(accepted.json()).toMatchObject({ status: "accepted" });
+    expect(accepted.json().taskId).toBeTruthy();
+    expect(ctx.db.select().from(tasks).all()).toHaveLength(1);
   });
 });

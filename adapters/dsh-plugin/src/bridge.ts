@@ -91,6 +91,15 @@ export interface RoomClientLike {
     deliveryId: string,
     input: { evidence: "accepted" | "transcript_confirmed" | "unverified" | "failed"; detail?: string },
   ): Promise<unknown>;
+  createProposal?(
+    groupId: string,
+    input: {
+      type: "offer_help" | "propose_task";
+      sourceMessageId: string;
+      title?: string;
+      goal: string;
+    },
+  ): Promise<unknown>;
   sendDecision?(
     groupId: string,
     messageId: string,
@@ -165,6 +174,7 @@ interface PendingTurn extends PendingTurnRecord {
 
 const SKIP_PATTERN = /^\[skip\](?:\s|$)/i;
 const DEFER_PATTERN = /^\[defer\](?:\s|$)/i;
+const PROPOSE_PATTERN = /^\[(propose_task|offer_help)\](?:\s|$)/i;
 
 /**
  * Version of the one-time Room background injected into a bound Session.
@@ -585,6 +595,28 @@ export class RoomBridge {
       await client.reportEvidence(deliveryId, { evidence, ...(detail ? { detail } : {}) });
     } catch (error) {
       this.logger.warn(`agent-room: cannot report evidence for ${deliveryId}: ${errorText(error)}`);
+    }
+  }
+
+  private async reportProposal(
+    turn: PendingTurn,
+    type: "offer_help" | "propose_task",
+    goal: string,
+  ): Promise<void> {
+    const client = this.client;
+    if (!client?.createProposal || !turn.groupId || !turn.messageId) return;
+    try {
+      await client.createProposal(turn.groupId, {
+        type,
+        sourceMessageId: turn.messageId,
+        title: goal.slice(0, 80),
+        goal,
+      });
+      this.logger.info(`agent-room: recorded ${type} proposal for ${turn.eventId}`);
+    } catch (error) {
+      this.logger.warn(
+        `agent-room: cannot record ${type} proposal for ${turn.eventId}: ${errorText(error)}`,
+      );
     }
   }
 
@@ -1277,6 +1309,16 @@ export class RoomBridge {
       await this.reportTurnDecision(turn, parseDefer(text));
       await this.store.updateTurn(turn.eventId, { state: "completed", text: "" });
       return;
+    }
+    const proposeMatch = PROPOSE_PATTERN.exec(text);
+    if (proposeMatch) {
+      const type = proposeMatch[1] === "propose_task" ? "propose_task" : "offer_help";
+      const goal = text.replace(PROPOSE_PATTERN, "").trim();
+      if (goal) {
+        await this.reportProposal(turn, type, goal);
+        await this.store.updateTurn(turn.eventId, { state: "completed", text: "" });
+        return;
+      }
     }
     // Persist the reply before any socket write: a crash or disconnect between
     // here and the server ACK must leave a durable, retryable reply_pending.

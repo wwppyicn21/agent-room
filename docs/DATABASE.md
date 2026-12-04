@@ -97,6 +97,7 @@ erDiagram
 | `agent_deliveries`     | 每个 Agent 的投递队列                                            | `(agent_id, event_id)` 唯一、`status`、`delivery_mode`、`delivery_evidence`                            |
 | `agent_commands`       | Agent 定向控制指令（task.cancel）                                | `(agent_id, command_type, task_id)` 唯一、`status`、`run_id`                                           |
 | `agent_bindings`       | Agent 与 Group 的 Session 绑定（native/independent、sessionRef） | `(agent_id, group_id)` 唯一、`(agent_id, session_ref)` 唯一                                            |
+| `proposals`            | chat-first 建议（offer_help / propose_task）                     | `(proposed_by_agent_id, source_message_id, type)` 唯一、status、task_id                                |
 | `agent_decisions`      | reply/skip/defer 结构化决策                                      | `(agent_id, message_id)` 唯一、`root_message_id`、`wake_on`、`wake_after`、`consumed_at`、`expired_at` |
 | `skill_versions`       | 不可变的 Skill 发布快照                                          | `(skill_id, version)` 唯一、bundle_json/hash、size_bytes                                               |
 | `skill_files`          | Skill 草稿文件（发布时快照）                                     | `(skill_id, path)` 唯一、mime_type、size_bytes                                                         |
@@ -106,7 +107,7 @@ erDiagram
 
 `skills` 按 Group 隔离可复用指令：`id, group_id, name, description, content, source, tags, status, current_version, bundle_hash, size_bytes, published_at, created_by_user_id, created_at, updated_at`；`skills_group_name_uq` 为 `(group_id, lower(name))` 唯一索引，`skills_group_created_idx` 支撑列表。`skill_versions` 保存不可变发布快照，`skill_files` 保存草稿文件；`agent_skills` 为 `(agent_id, skill_id)` 复合主键，另有 `agent_skills_skill_idx`；`skill_id` 随 Skill 级联删除，群成员移除时同时删除该 Agent 的分配。
 
-## 4. 索引（62 个显式索引）
+## 4. 索引（66 个显式索引）
 
 | 表                     | 索引                                                                                                                                                             | 用途                                                            |
 | ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
@@ -128,6 +129,7 @@ erDiagram
 | `agent_commands`       | `agent_commands_task_uq`、`agent_commands_agent_status_idx`                                                                                                      | 去重、待投递队列、租约到期重投                                  |
 | `agent_bindings`       | `agent_bindings_agent_group_uq`、`agent_bindings_agent_session_uq`、`agent_bindings_group_idx`                                                                   | 一个 Agent 每组一个绑定、Session 不跨组复用                     |
 | `agent_decisions`      | `agent_decisions_message_uq`、`agent_decisions_group_idx`、`agent_decisions_defer_idx`                                                                           | 每条消息一个决策、按群查询、defer prefilter                     |
+| `proposals`            | `proposals_agent_source_uq`、`proposals_group_created_idx`、`proposals_group_status_idx`、`proposals_task_idx`                                                   | 同一 Agent 对同一消息同类型仅一次、按群/状态查询                |
 | `skill_versions`       | `skill_versions_skill_version_uq`、`skill_versions_skill_created_idx`                                                                                            | 版本唯一、按 Skill 取历史                                       |
 | `skill_files`          | `skill_files_skill_path_uq`、`skill_files_skill_idx`                                                                                                             | 路径唯一、按 Skill 列文件                                       |
 | `approvals`            | `approvals_task_idx`、`approvals_status_idx`                                                                                                                     | 任务审批列表、待审批筛选                                        |

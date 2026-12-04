@@ -18,6 +18,7 @@ export const ID_PREFIXES = [
   "ses",
   "tkt",
   "apv",
+  "prp",
   "wks",
   "skl",
   "skv",

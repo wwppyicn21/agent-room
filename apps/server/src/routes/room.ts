@@ -1,5 +1,6 @@
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
+import { proposalCreateBodySchema, proposalDecisionBodySchema } from "@room/protocol";
 import type { RoomContext } from "../modules/context.js";
 import {
   addMember,
@@ -41,6 +42,14 @@ import {
   resumeTask,
   startTask,
 } from "../modules/tasks.js";
+import {
+  acceptProposal,
+  createProposal,
+  getProposal,
+  listGroupProposals,
+  rejectProposal,
+  withdrawProposal,
+} from "../modules/proposals.js";
 import {
   addSkillFile,
   assignSkill,
@@ -1096,6 +1105,66 @@ export function registerRoomRoutes(app: FastifyInstance, deps: RoomRouteDependen
       actorUserId: actor.id,
       reason: body.reason,
     });
+  });
+
+  app.post("/api/v1/agent/groups/:groupId/proposals", async (request) => {
+    const agentId = agentOf(ctx, request);
+    const { groupId } = params<{ groupId: string }>(request);
+    return {
+      proposal: createProposal(ctx, {
+        agentId,
+        groupId,
+        body: parseBody(proposalCreateBodySchema, request.body),
+      }),
+    };
+  });
+
+  app.get("/api/v1/groups/:groupId/proposals", async (request) => {
+    const actor = actorOf(request);
+    const { groupId } = params<{ groupId: string }>(request);
+    const queryValue = query<{ status?: string; limit?: string; cursor?: string }>(request);
+    const status = queryValue.status
+      ? z.enum(["pending", "accepted", "rejected", "withdrawn"]).parse(queryValue.status)
+      : undefined;
+    return listGroupProposals(ctx, {
+      groupId,
+      viewerUserId: actor.id,
+      ...(status ? { status } : {}),
+      limit: limitOf(queryValue.limit, 20),
+      cursor: queryValue.cursor ?? null,
+    });
+  });
+
+  app.get("/api/v1/proposals/:proposalId", async (request) => {
+    const actor = actorOf(request);
+    const { proposalId } = params<{ proposalId: string }>(request);
+    return getProposal(ctx, { proposalId, viewerUserId: actor.id });
+  });
+
+  app.post("/api/v1/proposals/:proposalId/accept", async (request) => {
+    const actor = actorOf(request);
+    const { proposalId } = params<{ proposalId: string }>(request);
+    return acceptProposal(ctx, {
+      proposalId,
+      actorUserId: actor.id,
+      body: parseBody(proposalDecisionBodySchema, request.body),
+    });
+  });
+
+  app.post("/api/v1/proposals/:proposalId/reject", async (request) => {
+    const actor = actorOf(request);
+    const { proposalId } = params<{ proposalId: string }>(request);
+    return rejectProposal(ctx, {
+      proposalId,
+      actorUserId: actor.id,
+      body: parseBody(proposalDecisionBodySchema, request.body),
+    });
+  });
+
+  app.post("/api/v1/agent/proposals/:proposalId/withdraw", async (request) => {
+    const agentId = agentOf(ctx, request);
+    const { proposalId } = params<{ proposalId: string }>(request);
+    return withdrawProposal(ctx, { proposalId, agentId });
   });
 
   app.get("/api/v1/events", async (request) => {

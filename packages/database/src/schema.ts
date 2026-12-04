@@ -566,6 +566,53 @@ export const approvals = sqliteTable(
   ],
 );
 
+export const proposals = sqliteTable(
+  "proposals",
+  {
+    id: text("id").primaryKey(),
+    groupId: text("group_id")
+      .notNull()
+      .references(() => groups.id, { onDelete: "cascade" }),
+    sourceMessageId: text("source_message_id")
+      .notNull()
+      .references(() => messages.id, { onDelete: "cascade" }),
+    proposedByAgentId: text("proposed_by_agent_id")
+      .notNull()
+      .references(() => agents.id, { onDelete: "cascade" }),
+    type: text("type", { enum: ["offer_help", "propose_task"] }).notNull(),
+    title: text("title"),
+    goal: text("goal").notNull(),
+    suggestedAgents: text("suggested_agents").notNull().default("[]"),
+    acceptanceCriteria: text("acceptance_criteria").notNull().default("[]"),
+    expectedOutput: text("expected_output"),
+    estimatedComplexity: text("estimated_complexity", { enum: ["small", "medium", "large"] }),
+    status: text("status", {
+      enum: ["pending", "accepted", "rejected", "withdrawn"],
+    })
+      .notNull()
+      .default("pending"),
+    decidedByUserId: text("decided_by_user_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    decidedAt: integer("decided_at"),
+    taskId: text("task_id").references(() => tasks.id, { onDelete: "set null" }),
+    threadId: text("thread_id").references(() => threads.id, { onDelete: "set null" }),
+    reason: text("reason"),
+    createdAt: integer("created_at").notNull(),
+    updatedAt: integer("updated_at").notNull(),
+  },
+  (table) => [
+    uniqueIndex("proposals_agent_source_uq").on(
+      table.proposedByAgentId,
+      table.sourceMessageId,
+      table.type,
+    ),
+    index("proposals_group_created_idx").on(table.groupId, table.createdAt),
+    index("proposals_group_status_idx").on(table.groupId, table.status),
+    index("proposals_task_idx").on(table.taskId),
+  ],
+);
+
 export const events = sqliteTable(
   "events",
   {
@@ -762,5 +809,6 @@ export type AgentBindingRow = typeof agentBindings.$inferSelect;
 export type AgentDecisionRow = typeof agentDecisions.$inferSelect;
 export type AgentCommandRow = typeof agentCommands.$inferSelect;
 export type ApprovalRow = typeof approvals.$inferSelect;
+export type ProposalRow = typeof proposals.$inferSelect;
 export type WorkspaceRow = typeof workspaces.$inferSelect;
 export type AuditLogRow = typeof auditLogs.$inferSelect;

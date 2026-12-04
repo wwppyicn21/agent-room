@@ -1281,3 +1281,11 @@ M6 卸载/更新验收、M7、M9。
 - 服务端 prefilter：`next_message`/`mention`/deadline 有界唤醒；60s 清理过期 defer；skip 不改变 delivery 状态、不产生公开消息。
 - 新增 `GET /groups/:groupId/decisions/stats` 与 Web 诊断卡片；DSH 插件识别 `[skip]`/`[defer]` 并上报决策，不把 ACK 当 Reply。
 - 测试：Server 53 files / 358 tests；Plugin 7 files / 77 tests；E2E 15 通过；文档见 `docs/PARTICIPATION.md`。
+
+## P5 Chat-first Proposals（2026-12-04）
+
+- 新增 `proposals`：offer_help / propose_task、pending/accepted/rejected/withdrawn、建议参与者、验收标准、复杂度、关联 task/thread。
+- Agent Bearer 创建/撤回，Group owner/admin 接受/拒绝；接受通过现有 Task Engine 创建 Thread+Task（proposal:<id> 幂等），拒绝不执行。
+- 来源必须是群聊消息；建议参与者必须是当前群成员；不自动接受、不自动发公开消息。
+- DSH 插件支持 `[offer_help]` / `[propose_task]` 文本并上报；SDK 提供 create/list/get/accept/reject/withdraw。
+- 测试：Server 54 files / 364 tests；Plugin 7 files / 78 tests；E2E 15；文档见 `docs/PROPOSALS.md`。

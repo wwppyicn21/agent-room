@@ -35,6 +35,20 @@ class FakeClient implements RoomClientLike {
     messageId: string;
     input: Record<string, unknown>;
   }[] = [];
+  proposals: { groupId: string; input: Record<string, unknown> }[] = [];
+
+  async createProposal(
+    groupId: string,
+    input: {
+      type: "offer_help" | "propose_task";
+      sourceMessageId: string;
+      title?: string;
+      goal: string;
+    },
+  ): Promise<unknown> {
+    this.proposals.push({ groupId, input: input as unknown as Record<string, unknown> });
+    return { proposal: { id: "prp_1" } };
+  }
   contextCalls: { groupId: string; options?: Record<string, unknown> }[] = [];
   failCalls: {
     deliveryId: string;
@@ -1714,6 +1728,33 @@ describe("pending reply isolation", () => {
       wakeOn: "mention",
       reason: "busy with release",
     });
+    await harness.bridge.stop();
+  });
+
+  it("records a structured proposal instead of a public reply", async () => {
+    const harness = makeHarness([{ groupId: "grp_a", sessionId: "ses_a" }]);
+    await harness.bridge.start();
+    await waitFor(() => harness.client.connected);
+    await harness.deliver(messageEvent());
+    startTurn(harness, "ses_a", "evd_1", 1);
+    harness.emit("ses_a", {
+      type: "assistant/message",
+      data: {
+        turn: 1,
+        message: { content: [{ type: "text", text: "[propose_task] write the release checklist" }] },
+      },
+    });
+    harness.emit("ses_a", { type: "turn/end", data: { turn: 1, reason: { kind: "completed" } } });
+    await waitFor(() => harness.client.proposals.length === 1);
+    expect(harness.client.proposals[0]).toMatchObject({
+      groupId: "grp_a",
+      input: {
+        type: "propose_task",
+        sourceMessageId: "msg_1",
+        goal: "write the release checklist",
+      },
+    });
+    expect(harness.client.sent).toHaveLength(0);
     await harness.bridge.stop();
   });
 });
