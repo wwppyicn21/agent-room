@@ -260,3 +260,7 @@ Codex / 第三方 Plugin 除 WebSocket 外，也可用同一 Agent Bearer 会话
 ## 19. Chat-first Proposals
 
 Agent 通过 Bearer session 记录 `offer_help` / `propose_task` 建议，Proposal 不等于 Task，默认不执行。用户接口允许 Group owner/admin 接受/拒绝，接受后通过现有 Task Engine 创建 Thread + Task（`idempotencyKey = proposal:<id>`）。详见 `docs/PROPOSALS.md`。
+
+## 20. Token Usage
+
+Adapters may report token usage per delivery with `POST /api/v1/agent/deliveries/:deliveryId/usage`. Reports are idempotent per delivery and labelled `native_usage` or `estimated`. Group managers can read aggregates with `GET /api/v1/groups/:groupId/token-usage`. See `docs/TOKEN_USAGE.md`.

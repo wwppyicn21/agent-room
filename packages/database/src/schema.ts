@@ -812,3 +812,36 @@ export type ApprovalRow = typeof approvals.$inferSelect;
 export type ProposalRow = typeof proposals.$inferSelect;
 export type WorkspaceRow = typeof workspaces.$inferSelect;
 export type AuditLogRow = typeof auditLogs.$inferSelect;
+
+export const agentUsage = sqliteTable(
+  "agent_usage",
+  {
+    id: text("id").primaryKey(),
+    deliveryId: text("delivery_id").references(() => agentDeliveries.id, { onDelete: "set null" }),
+    agentId: text("agent_id")
+      .notNull()
+      .references(() => agents.id, { onDelete: "cascade" }),
+    groupId: text("group_id")
+      .notNull()
+      .references(() => groups.id, { onDelete: "cascade" }),
+    messageId: text("message_id").references(() => messages.id, { onDelete: "set null" }),
+    rootMessageId: text("root_message_id").references(() => messages.id, { onDelete: "set null" }),
+    taskId: text("task_id").references(() => tasks.id, { onDelete: "set null" }),
+    sessionId: text("session_id"),
+    model: text("model"),
+    promptTokens: integer("prompt_tokens").notNull(),
+    completionTokens: integer("completion_tokens").notNull(),
+    totalTokens: integer("total_tokens").notNull(),
+    cachedTokens: integer("cached_tokens").notNull().default(0),
+    estimated: integer("estimated", { mode: "boolean" }).notNull().default(true),
+    source: text("source", { enum: ["native_usage", "estimated"] }).notNull(),
+    createdAt: integer("created_at").notNull(),
+  },
+  (table) => [
+    uniqueIndex("agent_usage_delivery_uq").on(table.deliveryId),
+    index("agent_usage_group_created_idx").on(table.groupId, table.createdAt),
+    index("agent_usage_agent_created_idx").on(table.agentId, table.createdAt),
+    index("agent_usage_root_idx").on(table.rootMessageId),
+  ],
+);
+export type AgentUsageRow = typeof agentUsage.$inferSelect;

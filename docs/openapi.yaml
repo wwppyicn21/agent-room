@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Agent Room API
-  version: 0.9.2
+  version: 0.9.3
   description: |
     M5 surface: groups, messages, threads, tasks, approvals and events.
     M8 server prerequisite: one-time tickets for the browser realtime WebSocket
@@ -1057,6 +1057,49 @@ paths:
       security: [{ agentBearer: [] }]
       responses:
         "204": { description: Binding removed }
+  /api/v1/agent/deliveries/{deliveryId}/usage:
+    post:
+      summary: Report token usage for one delivery
+      security: [{ agentBearer: [] }]
+      parameters:
+        - name: deliveryId
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [promptTokens, completionTokens, estimated, source]
+              properties:
+                promptTokens: { type: integer, minimum: 0 }
+                completionTokens: { type: integer, minimum: 0 }
+                totalTokens: { type: integer, minimum: 0 }
+                cachedTokens: { type: integer, minimum: 0 }
+                estimated: { type: boolean }
+                source: { type: string, enum: [native_usage, estimated] }
+                model: { type: string, maxLength: 100 }
+      responses:
+        "200": { description: Usage recorded }
+        "409": { description: Usage already recorded with different totals }
+  /api/v1/groups/{groupId}/token-usage:
+    get:
+      summary: Token usage totals for a group (manager only)
+      parameters:
+        - name: groupId
+          in: path
+          required: true
+          schema: { type: string }
+        - name: since
+          in: query
+          schema: { type: integer }
+        - name: until
+          in: query
+          schema: { type: integer }
+      responses:
+        "200": { description: Usage totals, per-agent and per-day buckets }
   /api/v1/agent/deliveries/{deliveryId}/evidence:
     post:
       summary: Report delivery evidence without changing the ACK status

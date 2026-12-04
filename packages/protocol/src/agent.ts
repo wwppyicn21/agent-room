@@ -358,3 +358,15 @@ export const agentClientMessageSchema = z.discriminatedUnion("type", [
   }),
 ]);
 export type AgentClientMessage = z.infer<typeof agentClientMessageSchema>;
+
+/** Token accounting reported by an adapter for one delivery. */
+export const deliveryUsageBodySchema = z.object({
+  promptTokens: z.number().int().nonnegative().max(100_000_000),
+  completionTokens: z.number().int().nonnegative().max(100_000_000),
+  totalTokens: z.number().int().nonnegative().max(200_000_000).optional(),
+  cachedTokens: z.number().int().nonnegative().max(100_000_000).optional(),
+  estimated: z.boolean(),
+  source: z.enum(["native_usage", "estimated"]),
+  model: z.string().trim().min(1).max(100).optional(),
+});
+export type DeliveryUsageBody = z.infer<typeof deliveryUsageBodySchema>;

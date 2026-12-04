@@ -184,6 +184,32 @@ export interface DecisionStats {
   expired: number;
 }
 
+export interface TokenUsageStats {
+  since: number;
+  until: number;
+  totals: {
+    promptTokens: number;
+    completionTokens: number;
+    totalTokens: number;
+    cachedTokens: number;
+    estimatedTokens: number;
+    nativeTokens: number;
+    records: number;
+  };
+  byAgent: {
+    agentId: string;
+    displayName: string;
+    promptTokens: number;
+    completionTokens: number;
+    totalTokens: number;
+    estimatedTokens: number;
+    records: number;
+  }[];
+  byDay: { day: string; totalTokens: number; estimatedTokens: number; records: number }[];
+  topRoots: { rootMessageId: string; totalTokens: number }[];
+  budget: { maxTokensPerRoot: number | null };
+}
+
 export interface DeliveryStats {
   statuses: Record<string, number>;
   oldestPendingAt: number | null;
@@ -559,6 +585,10 @@ export class ApiClient {
 
   decisionStats(groupId: string): Promise<DecisionStats> {
     return this.get(`/api/v1/groups/${groupId}/decisions/stats`);
+  }
+
+  tokenUsage(groupId: string): Promise<TokenUsageStats> {
+    return this.get(`/api/v1/groups/${groupId}/token-usage`);
   }
 
   deliveryStats(groupId: string): Promise<DeliveryStats> {

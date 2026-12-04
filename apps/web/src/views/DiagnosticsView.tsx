@@ -6,6 +6,7 @@ import {
   type DecisionStats,
   type DeliveryStats,
   type EventRow,
+  type TokenUsageStats,
   type Group,
   type MeResponse,
 } from "../api";
@@ -25,6 +26,7 @@ export function DiagnosticsView({
 }) {
   const [stats, setStats] = useState<DeliveryStats | null>(null);
   const [decisions, setDecisions] = useState<DecisionStats | null>(null);
+  const [usage, setUsage] = useState<TokenUsageStats | null>(null);
   const [deliveries, setDeliveries] = useState<DeliveryItem[]>([]);
   const [deliveryStatus, setDeliveryStatus] = useState("");
   const [deliveryCursor, setDeliveryCursor] = useState<string | null>(null);
@@ -70,13 +72,15 @@ export function DiagnosticsView({
     if (canManage !== true) return;
     const groupId = group.id;
     try {
-      const [result, decisionResult] = await Promise.all([
+      const [result, decisionResult, usageResult] = await Promise.all([
         api.deliveryStats(groupId),
         api.decisionStats(groupId),
+        api.tokenUsage(groupId),
       ]);
       if (groupIdRef.current === groupId) {
         setStats(result);
         setDecisions(decisionResult);
+        setUsage(usageResult);
       }
     } catch {
       if (groupIdRef.current === groupId) setStats(null);
@@ -216,6 +220,59 @@ export function DiagnosticsView({
             </>
           ) : (
             <Empty>暂无参与决策。</Empty>
+          )}
+        </Card>
+      )}
+      {canManage === true && (
+        <Card title="Token 用量" actions={<Button onClick={() => void loadStats()}>刷新</Button>}>
+          {usage ? (
+            <>
+              <div className="stat-row">
+                <div className="stat">
+                  <div className="stat-value">{usage.totals.totalTokens.toLocaleString()}</div>
+                  <div className="muted small">总 Token</div>
+                </div>
+                <div className="stat">
+                  <div className="stat-value">{usage.totals.nativeTokens.toLocaleString()}</div>
+                  <div className="muted small">Provider 实测</div>
+                </div>
+                <div className="stat">
+                  <div className="stat-value">{usage.totals.estimatedTokens.toLocaleString()}</div>
+                  <div className="muted small">估算</div>
+                </div>
+                <div className="stat">
+                  <div className="stat-value">{usage.totals.records}</div>
+                  <div className="muted small">记录数</div>
+                </div>
+              </div>
+              <div className="muted small">
+                每 Root 预算：{usage.budget.maxTokensPerRoot ?? "未设置"}
+              </div>
+              {usage.byAgent.length > 0 && (
+                <table className="table">
+                  <thead>
+                    <tr>
+                      <th>Agent</th>
+                      <th>Prompt</th>
+                      <th>Completion</th>
+                      <th>总 Token</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {usage.byAgent.map((item) => (
+                      <tr key={item.agentId}>
+                        <td>{item.displayName}</td>
+                        <td>{item.promptTokens.toLocaleString()}</td>
+                        <td>{item.completionTokens.toLocaleString()}</td>
+                        <td>{item.totalTokens.toLocaleString()}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </>
+          ) : (
+            <Empty>暂无 Token 数据。</Empty>
           )}
         </Card>
       )}

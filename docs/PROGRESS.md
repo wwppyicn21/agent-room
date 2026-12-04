@@ -1289,3 +1289,12 @@ M6 卸载/更新验收、M7、M9。
 - 来源必须是群聊消息；建议参与者必须是当前群成员；不自动接受、不自动发公开消息。
 - DSH 插件支持 `[offer_help]` / `[propose_task]` 文本并上报；SDK 提供 create/list/get/accept/reject/withdraw。
 - 测试：Server 54 files / 364 tests；Plugin 7 files / 78 tests；E2E 15；文档见 `docs/PROPOSALS.md`。
+
+## P6 Token Usage / Context Budget（2026-12-04）
+
+- 新增 `agent_usage`：每 Delivery 记录 prompt/completion/cached/total tokens，区分 `native_usage` 与 `estimated`，按 delivery 幂等。
+- DSH 插件在 turn 结束读取 Session 日志中的 provider usage；没有 usage 时按 4 字符/token 估算并标记 estimated。
+- `maxTokensPerRoot` 生效：root 累计用量达到上限后停止 fan-out，写 `participation.stopped`，原因 `token_budget`。
+- API：Agent `POST /agent/deliveries/:id/usage`；管理员 `GET /groups/:id/token-usage`（默认 30 天，totals/byAgent/byDay/topRoots/budget）。
+- Web Diagnostics 增加 Token 用量卡片。
+- 测试：Server 55 files / 368 tests；Plugin 7 files / 79 tests；文档见 `docs/TOKEN_USAGE.md`。

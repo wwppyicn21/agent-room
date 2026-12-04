@@ -306,7 +306,8 @@ function postMessageInTransaction(ctx: RoomContext, input: PostMessageInput): Me
     if (
       decision.reason === "hop_limit" ||
       decision.reason === "reply_budget" ||
-      decision.reason === "mode_disabled"
+      decision.reason === "mode_disabled" ||
+      decision.reason === "token_budget"
     ) {
       recordParticipationStop(db, {
         groupId: input.groupId,

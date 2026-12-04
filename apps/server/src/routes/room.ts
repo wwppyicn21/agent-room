@@ -96,10 +96,12 @@ import {
   updateDeliveryEvidence,
   upsertAgentBinding,
 } from "../modules/adapterContract.js";
+import { groupUsageStats, recordDeliveryUsage } from "../modules/usage.js";
 import {
   agentBindingBodySchema,
   agentDecisionBodySchema,
   deliveryEvidenceBodySchema,
+  deliveryUsageBodySchema,
   groupAISettingsSchema,
 } from "@room/protocol";
 import { requireUserPrincipal } from "../auth/plugin.js";
@@ -853,6 +855,18 @@ export function registerRoomRoutes(app: FastifyInstance, deps: RoomRouteDependen
     return reply.status(204).send();
   });
 
+  app.post("/api/v1/agent/deliveries/:deliveryId/usage", async (request) => {
+    const agentId = agentOf(ctx, request);
+    const { deliveryId } = params<{ deliveryId: string }>(request);
+    return {
+      usage: recordDeliveryUsage(ctx, {
+        deliveryId,
+        agentId,
+        body: parseBody(deliveryUsageBodySchema, request.body),
+      }),
+    };
+  });
+
   app.post("/api/v1/agent/deliveries/:deliveryId/evidence", async (request) => {
     const agentId = agentOf(ctx, request);
     const { deliveryId } = params<{ deliveryId: string }>(request);
@@ -897,6 +911,18 @@ export function registerRoomRoutes(app: FastifyInstance, deps: RoomRouteDependen
         limit: limitOf(limit, 100),
       }),
     };
+  });
+
+  app.get("/api/v1/groups/:groupId/token-usage", async (request) => {
+    const actor = actorOf(request);
+    const { groupId } = params<{ groupId: string }>(request);
+    const { since, until } = query<{ since?: string; until?: string }>(request);
+    return groupUsageStats(ctx, {
+      groupId,
+      viewerUserId: actor.id,
+      since: since === undefined ? undefined : Number(since),
+      until: until === undefined ? undefined : Number(until),
+    });
   });
 
   app.get("/api/v1/groups/:groupId/decisions/stats", async (request) => {

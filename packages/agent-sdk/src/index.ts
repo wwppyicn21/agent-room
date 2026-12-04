@@ -404,6 +404,24 @@ export class AgentClient {
   }
 
   /** Report delivery evidence; this never changes the ACK status on its own. */
+  async reportUsage(
+    deliveryId: string,
+    input: {
+      promptTokens: number;
+      completionTokens: number;
+      totalTokens?: number;
+      cachedTokens?: number;
+      estimated: boolean;
+      source: "native_usage" | "estimated";
+      model?: string;
+    },
+  ): Promise<Record<string, unknown>> {
+    return this.requestJson(`/api/v1/agent/deliveries/${encodeURIComponent(deliveryId)}/usage`, {
+      method: "POST",
+      body: input,
+    });
+  }
+
   async reportEvidence(
     deliveryId: string,
     input: {

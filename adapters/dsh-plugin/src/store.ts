@@ -33,6 +33,8 @@ export interface PendingTurnRecord {
   createdAt: string;
   updatedAt: string;
   receivedAt?: string | null;
+  /** Room delivery id, used for usage/evidence reporting. */
+  deliveryId?: string | null;
   error?: string;
 }
 

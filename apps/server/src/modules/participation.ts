@@ -5,6 +5,7 @@ import type { RoomContext, RoomDb } from "./context.js";
 import { RateLimitError } from "./errors.js";
 import { appendEvent } from "./events.js";
 import { liveSessionAgentIds } from "./agentAuth.js";
+import { rootUsageTotal } from "./usage.js";
 
 /**
  * AI participation engine (plan §5.5, §9). It only decides *who may receive*
@@ -21,6 +22,7 @@ export interface ParticipationDecision {
     | "agent_messages_disallowed"
     | "hop_limit"
     | "reply_budget"
+    | "token_budget"
     | "no_online_agents"
     | "no_mentions";
 }
@@ -111,6 +113,9 @@ export function decideParticipation(
   if (message.hop >= group.maxHops) return none("hop_limit");
 
   const rootId = rootMessageIdOf(message);
+  if (group.maxTokensPerRoot != null && rootUsageTotal(db, rootId) >= group.maxTokensPerRoot) {
+    return none("token_budget");
+  }
   // The root budget counts agent replies, but once it is exhausted any further
   // fan-out under this root would be rejected later; stop it here instead.
   if (countAgentRepliesForRoot(db, rootId) >= group.maxRepliesPerRoot) {

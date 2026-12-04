@@ -24,6 +24,7 @@ export const ID_PREFIXES = [
   "skv",
   "skf",
   "cmd",
+  "usg",
   "bnd",
   "dec",
 ] as const;

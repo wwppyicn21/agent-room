@@ -87,6 +87,18 @@ export interface RoomClientLike {
     groupId: string,
     input: { sessionRef: string; deliveryMode: string; independentSession: boolean },
   ): Promise<unknown>;
+  reportUsage?(
+    deliveryId: string,
+    input: {
+      promptTokens: number;
+      completionTokens: number;
+      totalTokens?: number;
+      cachedTokens?: number;
+      estimated: boolean;
+      source: "native_usage" | "estimated";
+      model?: string;
+    },
+  ): Promise<unknown>;
   reportEvidence?(
     deliveryId: string,
     input: { evidence: "accepted" | "transcript_confirmed" | "unverified" | "failed"; detail?: string },
@@ -452,7 +464,7 @@ export class RoomBridge {
       baseUrl: this.config.roomBaseUrl,
       privateKey: this.keys!.privateKey,
       publicKey: this.keys!.publicKey,
-      onEvent: (event) => this.handleDelivery(event),
+      onEvent: (event, context) => this.handleDelivery(event, context.deliveryId),
       onDecision: (event, decision) => this.reportDecision(event, decision),
       onTaskCancel: (command) => this.handleTaskCancel(command),
       onRecover: (tasks) => this.handleRecover(tasks),
@@ -595,6 +607,65 @@ export class RoomBridge {
       await client.reportEvidence(deliveryId, { evidence, ...(detail ? { detail } : {}) });
     } catch (error) {
       this.logger.warn(`agent-room: cannot report evidence for ${deliveryId}: ${errorText(error)}`);
+    }
+  }
+
+  /** Report provider usage when the session exposes it, otherwise a 4-chars/token estimate. */
+  private async reportUsage(turn: PendingTurn, text: string): Promise<void> {
+    const client = this.client;
+    if (!client?.reportUsage || !turn.deliveryId) return;
+    let native: {
+      promptTokens: number;
+      completionTokens: number;
+      cachedTokens: number;
+    } | null = null;
+    try {
+      const snapshot = (await this.readSession(turn.sessionId)) as {
+        events?: {
+          type?: string;
+          data?: { turn?: number; usage?: Record<string, unknown> };
+        }[];
+      };
+      if (turn.turnNumber !== null && turn.turnNumber !== undefined) {
+        let promptTokens = 0;
+        let completionTokens = 0;
+        let cachedTokens = 0;
+        let found = false;
+        for (const event of snapshot.events ?? []) {
+          if (event.type !== "assistant/message" || event.data?.turn !== turn.turnNumber) continue;
+          const usage = event.data.usage;
+          if (!usage) continue;
+          found = true;
+          promptTokens += Number(usage.inputTokens ?? 0);
+          completionTokens += Number(usage.outputTokens ?? 0);
+          cachedTokens += Number(usage.cacheReadTokens ?? 0) + Number(usage.cacheWriteTokens ?? 0);
+        }
+        if (found) native = { promptTokens, completionTokens, cachedTokens };
+      }
+    } catch {
+      // Estimates below are intentional: a missing session log is not fatal.
+    }
+    const estimate = (value: string): number => Math.max(1, Math.ceil(value.length / 4));
+    try {
+      if (native) {
+        await client.reportUsage(turn.deliveryId, {
+          ...native,
+          estimated: false,
+          source: "native_usage",
+        });
+      } else {
+        const promptTokens = estimate(turn.prompt);
+        const completionTokens = estimate(text);
+        await client.reportUsage(turn.deliveryId, {
+          promptTokens,
+          completionTokens,
+          cachedTokens: 0,
+          estimated: true,
+          source: "estimated",
+        });
+      }
+    } catch (error) {
+      this.logger.warn(`agent-room: cannot report usage for ${turn.deliveryId}: ${errorText(error)}`);
     }
   }
 
@@ -920,13 +991,13 @@ export class RoomBridge {
    * awaiting it, so a burst would otherwise race on the mapping cursor and
    * could inject the one-time background more than once.
    */
-  private handleDelivery(event: AgentEvent): Promise<void> {
+  private handleDelivery(event: AgentEvent, deliveryId: string): Promise<void> {
     const groupId = event.groupId;
-    if (event.eventType !== "message.created" || !groupId) return this.processDelivery(event);
+    if (event.eventType !== "message.created" || !groupId) return this.processDelivery(event, deliveryId);
     const previous = this.deliveryChains.get(groupId) ?? Promise.resolve();
     const next = previous
       .catch(() => {})
-      .then(() => this.processDelivery(event))
+      .then(() => this.processDelivery(event, deliveryId))
       .catch((error: unknown) => {
         this.logger.error(`agent-room: delivery ${event.eventId} crashed: ${errorText(error)}`);
       })
@@ -937,7 +1008,7 @@ export class RoomBridge {
     return next;
   }
 
-  private async processDelivery(event: AgentEvent): Promise<void> {
+  private async processDelivery(event: AgentEvent, deliveryId: string): Promise<void> {
     const receivedAt = new Date().toISOString();
     if (event.eventType === "task.cancelled") {
       if (event.taskId) await this.cancelTaskTurns(event.taskId, "task cancelled event");
@@ -1116,6 +1187,7 @@ export class RoomBridge {
       createdAt: now,
       updatedAt: now,
       receivedAt,
+      deliveryId,
     };
     await this.store.begin(event.eventId);
     await this.store.markProcessing(event.eventId);
@@ -1284,6 +1356,7 @@ export class RoomBridge {
   private async finishTurn(turn: PendingTurn, reason: string): Promise<void> {
     const current = this.store.getTurn(turn.eventId);
     if (current && isTerminalTurnState(current.state)) return;
+    await this.reportUsage(turn, turn.text.trim());
     if (reason !== "completed") {
       this.logger.warn(`agent-room: turn for ${turn.eventId} ended with ${reason}; no reply`);
       await this.store.updateTurn(turn.eventId, { state: "failed", error: `turn ${reason}` });

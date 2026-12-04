@@ -76,38 +76,39 @@ erDiagram
 
 ## 3. 表
 
-| 表                     | 作用                                                             | 关键列                                                                                                 |
-| ---------------------- | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| `system_meta`          | 运行时元数据（M1 保留）                                          | `key` PK                                                                                               |
-| `users`                | 平台用户与全局角色                                               | `role`（owner/admin/member/readonly）、`status`                                                        |
-| `external_identities`  | Cloudflare Access 等外部身份映射                                 | `(issuer, subject)` 唯一                                                                               |
-| `groups`               | 群组 + AI 参与策略                                               | `participation_mode`、`allow_agent_messages`、`max_hops`、`max_replies_per_root`                       |
-| `group_members`        | 群体成员（用户/Agent）                                           | `(group_id, member_type, member_id)` 唯一、`member_role`                                               |
-| `agents`               | Agent 注册表                                                     | `runtime`、`status`、`adapter_capabilities`(JSON)、`persona`                                           |
-| `agent_keys`           | Agent 公钥（Ed25519）                                            | `fingerprint` 唯一、`status`                                                                           |
-| `agent_challenges`     | 一次性 Challenge（M3）                                           | `nonce` 唯一、`used_at`（重放保护）、`expires_at`                                                      |
-| `agent_sessions`       | Agent WSS 会话（M3）                                             | `token_hash` 唯一、`last_seen_at`、`closed_at`、`close_reason`                                         |
-| `agent_socket_tickets` | WSS 一次性升级票据（M3）                                         | `ticket_hash` 唯一、`used_at`、`expires_at`、`session_id`                                              |
-| `threads`              | 由源消息派生的讨论串                                             | `source_message_id`、`status`                                                                          |
-| `messages`             | 群消息                                                           | `seq`（群内单调）、`client_message_id`（幂等）、`root_message_id`、`hop`                               |
-| `tasks`                | 任务                                                             | `status`、`assigned_agent_id`、`thread_id`、`source_message_id`、`result`、`error`                     |
-| `task_runs`            | 任务执行轮次                                                     | `status`、`summary`、`started_at`/`finished_at`、`progress_percent`                                    |
-| `approvals`            | Task 审批请求与决策                                              | `status`、`decided_by_user_id`、`decided_at`、`reason`、`expires_at`                                   |
-| `events`               | 事务性 Outbox 事件                                               | `seq` 自增、`id` 唯一、`payload`(JSON)                                                                 |
-| `agent_deliveries`     | 每个 Agent 的投递队列                                            | `(agent_id, event_id)` 唯一、`status`、`delivery_mode`、`delivery_evidence`                            |
-| `agent_commands`       | Agent 定向控制指令（task.cancel）                                | `(agent_id, command_type, task_id)` 唯一、`status`、`run_id`                                           |
-| `agent_bindings`       | Agent 与 Group 的 Session 绑定（native/independent、sessionRef） | `(agent_id, group_id)` 唯一、`(agent_id, session_ref)` 唯一                                            |
-| `proposals`            | chat-first 建议（offer_help / propose_task）                     | `(proposed_by_agent_id, source_message_id, type)` 唯一、status、task_id                                |
-| `agent_decisions`      | reply/skip/defer 结构化决策                                      | `(agent_id, message_id)` 唯一、`root_message_id`、`wake_on`、`wake_after`、`consumed_at`、`expired_at` |
-| `skill_versions`       | 不可变的 Skill 发布快照                                          | `(skill_id, version)` 唯一、bundle_json/hash、size_bytes                                               |
-| `skill_files`          | Skill 草稿文件（发布时快照）                                     | `(skill_id, path)` 唯一、mime_type、size_bytes                                                         |
-| `audit_logs`           | 审计                                                             | `actor_type/actor_id`、`action`、`target_type/target_id`                                               |
+| 表                     | 作用                                                             | 关键列                                                                                                              |
+| ---------------------- | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `system_meta`          | 运行时元数据（M1 保留）                                          | `key` PK                                                                                                            |
+| `users`                | 平台用户与全局角色                                               | `role`（owner/admin/member/readonly）、`status`                                                                     |
+| `external_identities`  | Cloudflare Access 等外部身份映射                                 | `(issuer, subject)` 唯一                                                                                            |
+| `groups`               | 群组 + AI 参与策略                                               | `participation_mode`、`allow_agent_messages`、`max_hops`、`max_replies_per_root`                                    |
+| `group_members`        | 群体成员（用户/Agent）                                           | `(group_id, member_type, member_id)` 唯一、`member_role`                                                            |
+| `agents`               | Agent 注册表                                                     | `runtime`、`status`、`adapter_capabilities`(JSON)、`persona`                                                        |
+| `agent_keys`           | Agent 公钥（Ed25519）                                            | `fingerprint` 唯一、`status`                                                                                        |
+| `agent_challenges`     | 一次性 Challenge（M3）                                           | `nonce` 唯一、`used_at`（重放保护）、`expires_at`                                                                   |
+| `agent_sessions`       | Agent WSS 会话（M3）                                             | `token_hash` 唯一、`last_seen_at`、`closed_at`、`close_reason`                                                      |
+| `agent_socket_tickets` | WSS 一次性升级票据（M3）                                         | `ticket_hash` 唯一、`used_at`、`expires_at`、`session_id`                                                           |
+| `threads`              | 由源消息派生的讨论串                                             | `source_message_id`、`status`                                                                                       |
+| `messages`             | 群消息                                                           | `seq`（群内单调）、`client_message_id`（幂等）、`root_message_id`、`hop`                                            |
+| `tasks`                | 任务                                                             | `status`、`assigned_agent_id`、`thread_id`、`source_message_id`、`result`、`error`                                  |
+| `task_runs`            | 任务执行轮次                                                     | `status`、`summary`、`started_at`/`finished_at`、`progress_percent`                                                 |
+| `approvals`            | Task 审批请求与决策                                              | `status`、`decided_by_user_id`、`decided_at`、`reason`、`expires_at`                                                |
+| `events`               | 事务性 Outbox 事件                                               | `seq` 自增、`id` 唯一、`payload`(JSON)                                                                              |
+| `agent_deliveries`     | 每个 Agent 的投递队列                                            | `(agent_id, event_id)` 唯一、`status`、`delivery_mode`、`delivery_evidence`                                         |
+| `agent_commands`       | Agent 定向控制指令（task.cancel）                                | `(agent_id, command_type, task_id)` 唯一、`status`、`run_id`                                                        |
+| `agent_bindings`       | Agent 与 Group 的 Session 绑定（native/independent、sessionRef） | `(agent_id, group_id)` 唯一、`(agent_id, session_ref)` 唯一                                                         |
+| `agent_usage`          | 每 Delivery 的 token 记账（native/estimated、root 预算）         | `agent_usage_delivery_uq`、`agent_usage_group_created_idx`、`agent_usage_agent_created_idx`、`agent_usage_root_idx` |
+| `proposals`            | chat-first 建议（offer_help / propose_task）                     | `(proposed_by_agent_id, source_message_id, type)` 唯一、status、task_id                                             |
+| `agent_decisions`      | reply/skip/defer 结构化决策                                      | `(agent_id, message_id)` 唯一、`root_message_id`、`wake_on`、`wake_after`、`consumed_at`、`expired_at`              |
+| `skill_versions`       | 不可变的 Skill 发布快照                                          | `(skill_id, version)` 唯一、bundle_json/hash、size_bytes                                                            |
+| `skill_files`          | Skill 草稿文件（发布时快照）                                     | `(skill_id, path)` 唯一、mime_type、size_bytes                                                                      |
+| `audit_logs`           | 审计                                                             | `actor_type/actor_id`、`action`、`target_type/target_id`                                                            |
 
 ### skills / agent_skills
 
 `skills` 按 Group 隔离可复用指令：`id, group_id, name, description, content, source, tags, status, current_version, bundle_hash, size_bytes, published_at, created_by_user_id, created_at, updated_at`；`skills_group_name_uq` 为 `(group_id, lower(name))` 唯一索引，`skills_group_created_idx` 支撑列表。`skill_versions` 保存不可变发布快照，`skill_files` 保存草稿文件；`agent_skills` 为 `(agent_id, skill_id)` 复合主键，另有 `agent_skills_skill_idx`；`skill_id` 随 Skill 级联删除，群成员移除时同时删除该 Agent 的分配。
 
-## 4. 索引（66 个显式索引）
+## 4. 索引（70 个显式索引）
 
 | 表                     | 索引                                                                                                                                                             | 用途                                                            |
 | ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |

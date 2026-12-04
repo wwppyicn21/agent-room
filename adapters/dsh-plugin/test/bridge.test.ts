@@ -92,6 +92,19 @@ class FakeClient implements RoomClientLike {
     this.bindings.push({ groupId, input });
     return input;
   }
+  usageCalls: { deliveryId: string; input: Record<string, unknown> }[] = [];
+  async reportUsage(
+    deliveryId: string,
+    input: {
+      promptTokens: number;
+      completionTokens: number;
+      estimated: boolean;
+      source: string;
+    },
+  ): Promise<unknown> {
+    this.usageCalls.push({ deliveryId, input: input as unknown as Record<string, unknown> });
+    return input;
+  }
   async reportEvidence(
     deliveryId: string,
     input: { evidence: string; detail?: string },
@@ -1755,6 +1768,28 @@ describe("pending reply isolation", () => {
       },
     });
     expect(harness.client.sent).toHaveLength(0);
+    await harness.bridge.stop();
+  });
+
+  it("reports an estimated token usage for each completed turn", async () => {
+    const harness = makeHarness([{ groupId: "grp_a", sessionId: "ses_a" }]);
+    await harness.bridge.start();
+    await waitFor(() => harness.client.connected);
+    await harness.deliver(messageEvent());
+    startTurn(harness, "ses_a", "evd_1", 1);
+    harness.emit("ses_a", {
+      type: "assistant/message",
+      data: { turn: 1, message: { content: [{ type: "text", text: "hello there" }] } },
+    });
+    harness.emit("ses_a", { type: "turn/end", data: { turn: 1, reason: { kind: "completed" } } });
+    await waitFor(() => harness.client.usageCalls.length === 1);
+    expect(harness.client.usageCalls[0]).toMatchObject({
+      deliveryId: "evd_1",
+      input: { estimated: true, source: "estimated" },
+    });
+    expect(
+      (harness.client.usageCalls[0]!.input as { promptTokens: number }).promptTokens,
+    ).toBeGreaterThan(0);
     await harness.bridge.stop();
   });
 });
