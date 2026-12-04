@@ -128,23 +128,24 @@ describe("participation decisions", () => {
       agentId: alpha,
       groupId,
       messageId: first.id,
+      body: { decision: "skip", reasonCode: "spam" },
+    });
+    recordAgentDecision(ctx, {
+      agentId: alpha,
+      groupId,
+      messageId: post(ctx, groupId, owner, "second").id,
       body: {
         decision: "defer",
         reasonCode: "deadline",
         wakeAfter: new Date(ctx.now() + 1000).toISOString(),
       },
     });
-    recordAgentDecision(ctx, {
-      agentId: alpha,
-      groupId,
-      messageId: post(ctx, groupId, owner, "second").id,
-      body: { decision: "skip", reasonCode: "spam" },
-    });
     expect(decisionStats(ctx, { groupId, actorUserId: owner }).byDecision).toEqual({
       reply: 0,
       skip: 1,
       defer: 1,
     });
+    expect(decisionStats(ctx, { groupId, actorUserId: owner }).activeDefer).toBe(1);
     ctx.db
       .update(agentDecisions)
       .set({ wakeAfter: ctx.now() - 1 })

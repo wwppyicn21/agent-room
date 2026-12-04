@@ -1280,4 +1280,4 @@ M6 卸载/更新验收、M7、M9。
 - `agent_decisions` 增 `root_message_id`、`wake_on`、`consumed_at`、`expired_at`；defer 必须声明 `wakeOn` 或未来 `wakeAfter`。
 - 服务端 prefilter：`next_message`/`mention`/deadline 有界唤醒；60s 清理过期 defer；skip 不改变 delivery 状态、不产生公开消息。
 - 新增 `GET /groups/:groupId/decisions/stats` 与 Web 诊断卡片；DSH 插件识别 `[skip]`/`[defer]` 并上报决策，不把 ACK 当 Reply。
-- 测试：Server 53 files / 357 tests；Plugin 7 files / 77 tests；E2E 15 通过；文档见 `docs/PARTICIPATION.md`。
+- 测试：Server 53 files / 358 tests；Plugin 7 files / 77 tests；E2E 15 通过；文档见 `docs/PARTICIPATION.md`。
