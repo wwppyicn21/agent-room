@@ -1679,3 +1679,36 @@ tr:hover td {
   letter-spacing: 0.04em;
   font-size: 10px;
 }
+.proposal-list {
+  display: grid;
+  gap: 12px;
+}
+.proposal-card {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 14px 16px;
+  background: var(--surface-2);
+}
+.proposal-head {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  margin-bottom: 8px;
+}
+.proposal-head > div {
+  flex: 1;
+  min-width: 0;
+}
+.proposal-head .badge {
+  margin-left: auto;
+}
+.proposal-title {
+  font-weight: 650;
+}
+.proposal-card p {
+  margin: 8px 0;
+  color: var(--text);
+}
+.proposal-card .inline-actions {
+  margin-top: 10px;
+}

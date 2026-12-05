@@ -98,3 +98,9 @@ URL 不携带路由；当前 Group 与 dev 邮箱存 localStorage。刷新后重
 - 分配：直接为当前 Group 的 Agent 分配或取消分配 Skill。
 - 数据来自 `GET/POST /groups/:groupId/skills`、`PATCH/DELETE /skills/:skillId`、`POST/DELETE /skills/:skillId/agents/:agentId`。
 - 未包含旧版的全局 Skill 市场、跨 Group 共享或执行时自动注入；这些需要后续后端模型。
+
+## 建议页（P7-lite）
+
+- 侧栏「建议」列出当前 Group 的 Proposal，可按状态筛选。
+- 群管理员可「接受并创建 Task」，或填写原因后拒绝。
+- 页面不订阅实时事件：进入、切换筛选或操作后刷新。

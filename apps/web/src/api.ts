@@ -210,6 +210,30 @@ export interface TokenUsageStats {
   budget: { maxTokensPerRoot: number | null };
 }
 
+export type ProposalType = "offer_help" | "propose_task";
+export interface Proposal {
+  id: string;
+  groupId: string;
+  sourceMessageId: string;
+  proposedByAgentId: string;
+  proposerDisplayName: string;
+  type: ProposalType;
+  title: string | null;
+  goal: string;
+  suggestedAgents: { agentId: string; reason?: string }[];
+  acceptanceCriteria: string[];
+  expectedOutput: string | null;
+  estimatedComplexity: string | null;
+  status: "pending" | "accepted" | "rejected" | "withdrawn";
+  decidedByUserId: string | null;
+  decidedAt: number | null;
+  taskId: string | null;
+  threadId: string | null;
+  reason: string | null;
+  createdAt: number;
+  updatedAt: number;
+}
+
 export interface GroupMetrics {
   since: number;
   until: number;
@@ -603,6 +627,28 @@ export class ApiClient {
 
   decisionStats(groupId: string): Promise<DecisionStats> {
     return this.get(`/api/v1/groups/${groupId}/decisions/stats`);
+  }
+
+  listProposals(
+    groupId: string,
+    status?: string,
+  ): Promise<{ items: Proposal[]; nextCursor: string | null }> {
+    const query = status ? `?status=${status}` : "";
+    return this.request(`/api/v1/groups/${groupId}/proposals${query}`);
+  }
+
+  acceptProposal(proposalId: string): Promise<Proposal> {
+    return this.request(`/api/v1/proposals/${proposalId}/accept`, {
+      method: "POST",
+      body: JSON.stringify({}),
+    });
+  }
+
+  rejectProposal(proposalId: string, reason: string): Promise<Proposal> {
+    return this.request(`/api/v1/proposals/${proposalId}/reject`, {
+      method: "POST",
+      body: JSON.stringify({ reason }),
+    });
   }
 
   metrics(groupId: string): Promise<GroupMetrics> {

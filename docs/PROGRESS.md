@@ -1307,3 +1307,11 @@ M6 卸载/更新验收、M7、M9。
 - API：`GET/PUT /tasks/{id}/brief`、`GET /tasks/{id}/findings`、`GET /tasks/{id}/context`、`GET /agent/tasks/{id}/context`、`POST /agent/tasks/{id}/findings`。
 - 测试：`task-context.test.ts` 4 例；服务端 57 files / 375 tests。
 - 边界：Brief 只由管理员写；Findings 不存文件内容；Task 上限 opt-in，未设置时仍受 Group Root 预算约束。
+
+## P6.1 / P7-lite UI（2026-12-05）
+
+- P6.1：Task Brief、Findings/Artifact、Task 级 Token 预算；见 `docs/TASK_CONTEXT.md`。
+- 派生指标：`GET /groups/:groupId/metrics` 提供有效回复率、重复率、寒暄率、skip/defer 率、任务完成率、审批拒绝率、token 汇总；Diagnostics 新增「质量指标」卡片。
+- P7-lite：Web 新增「建议」页，列出 pending/accepted/rejected/withdrawn Proposal，群管理员可接受（创建 Task）或填写原因拒绝；Skill Center 保持已有发布/分配/弃用能力。
+- 测试：服务端 57 files / 375 tests、插件 79、E2E 15；`pnpm --filter @room/web build` 通过。
+- 边界：Proposal 页面不实时推送（进入页面/切换状态/操作后刷新）；无 Skill 文件/版本详情 UI；无自动接受策略。
