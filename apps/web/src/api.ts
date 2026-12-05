@@ -210,6 +210,24 @@ export interface TokenUsageStats {
   budget: { maxTokensPerRoot: number | null };
 }
 
+export interface GroupMetrics {
+  since: number;
+  until: number;
+  messages: { user: number; agent: number; system: number };
+  deliveries: { total: number; acked: number; failed: number };
+  decisions: { reply: number; skip: number; defer: number };
+  tasks: { total: number; succeeded: number; failed: number; cancelled: number };
+  approvals: { approved: number; rejected: number };
+  tokens: { total: number; native: number; estimated: number };
+  effectiveReplyRate: number;
+  duplicateRatio: number;
+  pleasantryRatio: number;
+  skipRate: number;
+  deferRate: number;
+  taskCompletionRate: number;
+  approvalRejectionRate: number;
+}
+
 export interface DeliveryStats {
   statuses: Record<string, number>;
   oldestPendingAt: number | null;
@@ -585,6 +603,10 @@ export class ApiClient {
 
   decisionStats(groupId: string): Promise<DecisionStats> {
     return this.get(`/api/v1/groups/${groupId}/decisions/stats`);
+  }
+
+  metrics(groupId: string): Promise<GroupMetrics> {
+    return this.request(`/api/v1/groups/${groupId}/metrics`);
   }
 
   tokenUsage(groupId: string): Promise<TokenUsageStats> {

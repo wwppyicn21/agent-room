@@ -23,6 +23,7 @@ export const ID_PREFIXES = [
   "skl",
   "skv",
   "skf",
+  "tfd",
   "cmd",
   "usg",
   "bnd",

@@ -92,9 +92,12 @@ erDiagram
 | `messages`             | 群消息                                                           | `seq`（群内单调）、`client_message_id`（幂等）、`root_message_id`、`hop`                                            |
 | `tasks`                | 任务                                                             | `status`、`assigned_agent_id`、`thread_id`、`source_message_id`、`result`、`error`                                  |
 | `task_runs`            | 任务执行轮次                                                     | `status`、`summary`、`started_at`/`finished_at`、`progress_percent`                                                 |
+| `task_briefs`          | Task 的结构化 Brief（goal/context/acceptance/constraints）       | task_id 主键、updated_by_user_id                                                                                    |
+| `task_findings`        | Task 的 finding / artifact 引用                                  | `task_findings_task_idx`、kind、uri                                                                                 |
 | `approvals`            | Task 审批请求与决策                                              | `status`、`decided_by_user_id`、`decided_at`、`reason`、`expires_at`                                                |
 | `events`               | 事务性 Outbox 事件                                               | `seq` 自增、`id` 唯一、`payload`(JSON)                                                                              |
 | `agent_deliveries`     | 每个 Agent 的投递队列                                            | `(agent_id, event_id)` 唯一、`status`、`delivery_mode`、`delivery_evidence`                                         |
+| `task_findings`        | `task_findings_task_idx`                                         | Task 交接记录                                                                                                       |
 | `agent_commands`       | Agent 定向控制指令（task.cancel）                                | `(agent_id, command_type, task_id)` 唯一、`status`、`run_id`                                                        |
 | `agent_bindings`       | Agent 与 Group 的 Session 绑定（native/independent、sessionRef） | `(agent_id, group_id)` 唯一、`(agent_id, session_ref)` 唯一                                                         |
 | `agent_usage`          | 每 Delivery 的 token 记账（native/estimated、root 预算）         | `agent_usage_delivery_uq`、`agent_usage_group_created_idx`、`agent_usage_agent_created_idx`、`agent_usage_root_idx` |
@@ -108,7 +111,7 @@ erDiagram
 
 `skills` 按 Group 隔离可复用指令：`id, group_id, name, description, content, source, tags, status, current_version, bundle_hash, size_bytes, published_at, created_by_user_id, created_at, updated_at`；`skills_group_name_uq` 为 `(group_id, lower(name))` 唯一索引，`skills_group_created_idx` 支撑列表。`skill_versions` 保存不可变发布快照，`skill_files` 保存草稿文件；`agent_skills` 为 `(agent_id, skill_id)` 复合主键，另有 `agent_skills_skill_idx`；`skill_id` 随 Skill 级联删除，群成员移除时同时删除该 Agent 的分配。
 
-## 4. 索引（70 个显式索引）
+## 4. 索引（71 个显式索引）
 
 | 表                     | 索引                                                                                                                                                             | 用途                                                            |
 | ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |

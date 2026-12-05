@@ -495,6 +495,7 @@ export const tasks = sqliteTable(
     workspaceId: text("workspace_id").references(() => workspaces.id, {
       onDelete: "set null",
     }),
+    maxTokens: integer("max_tokens"),
   },
   (table) => [
     index("tasks_group_idx").on(table.groupId, table.createdAt, table.id),
@@ -845,3 +846,39 @@ export const agentUsage = sqliteTable(
   ],
 );
 export type AgentUsageRow = typeof agentUsage.$inferSelect;
+
+export const taskBriefs = sqliteTable("task_briefs", {
+  taskId: text("task_id")
+    .primaryKey()
+    .references(() => tasks.id, { onDelete: "cascade" }),
+  goal: text("goal").notNull(),
+  context: text("context"),
+  acceptance: text("acceptance"),
+  constraints: text("constraints"),
+  updatedByUserId: text("updated_by_user_id").references(() => users.id, { onDelete: "set null" }),
+  createdAt: integer("created_at").notNull(),
+  updatedAt: integer("updated_at").notNull(),
+});
+export type TaskBriefRow = typeof taskBriefs.$inferSelect;
+
+export const taskFindings = sqliteTable(
+  "task_findings",
+  {
+    id: text("id").primaryKey(),
+    taskId: text("task_id")
+      .notNull()
+      .references(() => tasks.id, { onDelete: "cascade" }),
+    agentId: text("agent_id")
+      .notNull()
+      .references(() => agents.id, { onDelete: "cascade" }),
+    kind: text("kind", { enum: ["finding", "artifact"] })
+      .notNull()
+      .default("finding"),
+    summary: text("summary").notNull(),
+    detail: text("detail"),
+    uri: text("uri"),
+    createdAt: integer("created_at").notNull(),
+  },
+  (table) => [index("task_findings_task_idx").on(table.taskId, table.createdAt, table.id)],
+);
+export type TaskFindingRow = typeof taskFindings.$inferSelect;

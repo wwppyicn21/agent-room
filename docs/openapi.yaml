@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Agent Room API
-  version: 0.9.3
+  version: 0.9.4
   description: |
     M5 surface: groups, messages, threads, tasks, approvals and events.
     M8 server prerequisite: one-time tickets for the browser realtime WebSocket
@@ -514,6 +514,7 @@ paths:
                 sourceMessageId: { type: string }
                 title: { type: string, maxLength: 200 }
                 description: { type: string, maxLength: 4000, nullable: true }
+                maxTokens: { type: integer, minimum: 1, maximum: 100000000, nullable: true }
                 assignedAgentId: { type: string, nullable: true }
                 idempotencyKey: { type: string, maxLength: 120, nullable: true }
                 workspaceId: { type: string, nullable: true }
@@ -528,6 +529,74 @@ paths:
         - $ref: "#/components/parameters/taskId"
       responses:
         "200": { description: Task }
+  /api/v1/tasks/{taskId}/brief:
+    parameters:
+      - $ref: "#/components/parameters/taskId"
+    get:
+      summary: Task brief (group member)
+      responses:
+        "200": { description: Task brief or null }
+    put:
+      summary: Create or replace a task brief (group manager)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [goal]
+              properties:
+                goal: { type: string, maxLength: 2000 }
+                context: { type: string, maxLength: 8000, nullable: true }
+                acceptance: { type: string, maxLength: 8000, nullable: true }
+                constraints: { type: string, maxLength: 8000, nullable: true }
+      responses:
+        "200": { description: Saved brief }
+  /api/v1/tasks/{taskId}/findings:
+    parameters:
+      - $ref: "#/components/parameters/taskId"
+    get:
+      summary: Task findings and artifact references (group member)
+      responses:
+        "200": { description: Findings }
+  /api/v1/tasks/{taskId}/context:
+    parameters:
+      - $ref: "#/components/parameters/taskId"
+    get:
+      summary: Task handoff context with brief, findings, thread and usage
+      responses:
+        "200": { description: Task context }
+  /api/v1/agent/tasks/{taskId}/context:
+    get:
+      summary: Task context for the assigned agent
+      security:
+        - agentBearer: []
+      parameters:
+        - $ref: "#/components/parameters/taskId"
+      responses:
+        "200": { description: Task context }
+        "404": { $ref: "#/components/responses/Error" }
+  /api/v1/agent/tasks/{taskId}/findings:
+    post:
+      summary: Record a finding or artifact reference (assigned agent)
+      security:
+        - agentBearer: []
+      parameters:
+        - $ref: "#/components/parameters/taskId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [summary]
+              properties:
+                kind: { type: string, enum: [finding, artifact], default: finding }
+                summary: { type: string, maxLength: 500 }
+                detail: { type: string, maxLength: 8000, nullable: true }
+                uri: { type: string, maxLength: 1000, nullable: true }
+      responses:
+        "200": { description: Finding }
   /api/v1/tasks/{taskId}/assign:
     post:
       summary: Assign a queued task to an agent (group manager)

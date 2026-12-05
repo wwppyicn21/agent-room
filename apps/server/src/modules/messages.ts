@@ -22,6 +22,7 @@ import {
 import { recordAudit } from "./audit.js";
 import { appendEvent, enqueueDelivery } from "./events.js";
 import { getAgentBinding } from "./adapterContract.js";
+import { taskUsageTotal } from "./taskContext.js";
 import {
   assertAgentRateLimit,
   countAgentRepliesForRoot,
@@ -356,7 +357,8 @@ function postMessageInTransaction(ctx: RoomContext, input: PostMessageInput): Me
       if (
         assignee &&
         assignee.status !== "disabled" &&
-        isGroupMember(db, threadTask.groupId, "agent", assignee.id)
+        isGroupMember(db, threadTask.groupId, "agent", assignee.id) &&
+        (threadTask.maxTokens === null || taskUsageTotal(db, threadTask.id) < threadTask.maxTokens)
       ) {
         enqueueDelivery(db, {
           agentId: assignee.id,

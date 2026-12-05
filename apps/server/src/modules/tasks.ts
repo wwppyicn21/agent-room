@@ -59,13 +59,15 @@ function replayTask(
   description: string | null,
   assignedAgentId: string | null,
   workspaceId: string | null,
+  maxTokens: number | null,
 ): { task: TaskRow; threadId: string } {
   const samePayload =
     existing.sourceMessageId === input.sourceMessageId &&
     existing.title === title &&
     (existing.description ?? null) === description &&
     (existing.assignedAgentId ?? null) === assignedAgentId &&
-    (existing.workspaceId ?? null) === workspaceId;
+    (existing.workspaceId ?? null) === workspaceId &&
+    (existing.maxTokens ?? null) === maxTokens;
   if (!samePayload) {
     throw new ConflictError(
       `idempotency key ${existing.idempotencyKey} was already used with a different payload`,
@@ -84,6 +86,7 @@ export function createTaskFromMessage(
     description?: string | null;
     assignedAgentId?: string | null;
     workspaceId?: string | null;
+    maxTokens?: number | null;
     createdByUserId: string;
     idempotencyKey?: string | null;
   },
@@ -95,6 +98,10 @@ export function createTaskFromMessage(
   const description = input.description?.trim() || null;
   const assignedAgentId = input.assignedAgentId ?? null;
   const workspaceId = input.workspaceId?.trim() || null;
+  const maxTokens = input.maxTokens ?? null;
+  if (maxTokens !== null && (!Number.isInteger(maxTokens) || maxTokens < 1)) {
+    throw new ValidationError("maxTokens must be a positive integer");
+  }
   const idempotencyKey = input.idempotencyKey?.trim() || null;
   getGroupMessageRow(ctx, input.groupId, input.sourceMessageId);
   if (assignedAgentId) {
@@ -116,7 +123,15 @@ export function createTaskFromMessage(
           .where(and(eq(tasks.groupId, input.groupId), eq(tasks.idempotencyKey, idempotencyKey)))
           .get();
         if (existing) {
-          return replayTask(existing, input, title, description, assignedAgentId, workspaceId);
+          return replayTask(
+            existing,
+            input,
+            title,
+            description,
+            assignedAgentId,
+            workspaceId,
+            maxTokens,
+          );
         }
       }
       if (workspaceId) workspaceForTask(ctx, { workspaceId, groupId: input.groupId });
@@ -145,6 +160,7 @@ export function createTaskFromMessage(
           priority: 0,
           assignedAgentId,
           workspaceId,
+          maxTokens,
           createdByUserId: input.createdByUserId,
           createdAt: now,
           updatedAt: now,
@@ -165,7 +181,7 @@ export function createTaskFromMessage(
         groupId: input.groupId,
         threadId,
         taskId,
-        payload: { taskId, title, assignedAgentId, workspaceId },
+        payload: { taskId, title, assignedAgentId, workspaceId, maxTokens },
         createdAt: now,
       });
       enqueueGroupAgentDeliveries(db, {
@@ -218,7 +234,15 @@ export function createTaskFromMessage(
         .where(and(eq(tasks.groupId, input.groupId), eq(tasks.idempotencyKey, idempotencyKey)))
         .get();
       if (existing) {
-        return replayTask(existing, input, title, description, assignedAgentId, workspaceId);
+        return replayTask(
+          existing,
+          input,
+          title,
+          description,
+          assignedAgentId,
+          workspaceId,
+          maxTokens,
+        );
       }
     }
     throw error;

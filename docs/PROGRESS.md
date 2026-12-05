@@ -1298,3 +1298,12 @@ M6 卸载/更新验收、M7、M9。
 - API：Agent `POST /agent/deliveries/:id/usage`；管理员 `GET /groups/:id/token-usage`（默认 30 天，totals/byAgent/byDay/topRoots/budget）。
 - Web Diagnostics 增加 Token 用量卡片。
 - 测试：Server 55 files / 368 tests；Plugin 7 files / 79 tests；文档见 `docs/TOKEN_USAGE.md`。
+
+## P6.1 Task Context / Budget（2026-12-05）
+
+- `tasks.max_tokens`：Task 级 Token 上限，Thread 消息投递前检查 `agent_usage` 累计；超限只抑制 Agent 通知，消息本身仍入库。
+- `task_briefs`：每个 Task 一份结构化 Brief（goal/context/acceptance/constraints），由群管理员写入，成员与 assignee 可读。
+- `task_findings`：assignee 追加 `finding` / `artifact` 引用（summary/detail/uri），其他成员与后续 assignee 可读；终态 Task 拒绝写入。
+- API：`GET/PUT /tasks/{id}/brief`、`GET /tasks/{id}/findings`、`GET /tasks/{id}/context`、`GET /agent/tasks/{id}/context`、`POST /agent/tasks/{id}/findings`。
+- 测试：`task-context.test.ts` 4 例；服务端 57 files / 375 tests。
+- 边界：Brief 只由管理员写；Findings 不存文件内容；Task 上限 opt-in，未设置时仍受 Group Root 预算约束。

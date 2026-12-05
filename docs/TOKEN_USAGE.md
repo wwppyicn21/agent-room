@@ -61,6 +61,12 @@ per-day buckets, top roots, and the current root budget. Defaults to the last
 
 The Web **Diagnostics → Token 用量** card renders the same data.
 
+## Task budgets
+
+`tasks.max_tokens` is checked before a Thread message is delivered to the
+assigned agent. It is opt-in and independent from `maxTokensPerRoot`. See
+[`TASK_CONTEXT.md`](TASK_CONTEXT.md) for the handoff APIs.
+
 ## Boundaries
 
 - No USD pricing or billing conversion.

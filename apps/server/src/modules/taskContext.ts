@@ -1,0 +1,209 @@
+import { asc, eq, sql } from "drizzle-orm";
+import {
+  agentUsage,
+  taskBriefs,
+  taskFindings,
+  tasks,
+  threads,
+  workspaces,
+  type TaskBriefRow,
+  type TaskFindingRow,
+  type TaskRow,
+} from "@room/database";
+import { newId } from "@room/protocol";
+import type { RoomContext, RoomDb } from "./context.js";
+import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "./errors.js";
+import type { Actor } from "./permissions.js";
+import { requireActiveGroup, requireGroupManager, requireGroupMember } from "./permissions.js";
+
+export function taskUsageTotal(db: RoomDb, taskId: string): number {
+  const row = db
+    .select({ total: sql<number>`coalesce(sum(${agentUsage.totalTokens}), 0)` })
+    .from(agentUsage)
+    .where(eq(agentUsage.taskId, taskId))
+    .get();
+  return Number(row?.total ?? 0);
+}
+
+function taskForViewer(ctx: RoomContext, taskId: string, viewer: Actor): TaskRow {
+  const task = ctx.db.select().from(tasks).where(eq(tasks.id, taskId)).get();
+  if (!task) throw new NotFoundError(`task ${taskId} not found`);
+  if (viewer.type === "agent") {
+    if (task.assignedAgentId !== viewer.id) {
+      throw new ForbiddenError("agents may only read tasks assigned to them");
+    }
+    return task;
+  }
+  requireGroupMember(ctx.db, task.groupId, viewer);
+  return task;
+}
+
+export function getTaskBrief(
+  ctx: RoomContext,
+  input: { taskId: string; viewer: Actor },
+): TaskBriefRow | null {
+  taskForViewer(ctx, input.taskId, input.viewer);
+  return ctx.db.select().from(taskBriefs).where(eq(taskBriefs.taskId, input.taskId)).get() ?? null;
+}
+
+export function upsertTaskBrief(
+  ctx: RoomContext,
+  input: {
+    taskId: string;
+    actorUserId: string;
+    goal: string;
+    context?: string | null;
+    acceptance?: string | null;
+    constraints?: string | null;
+  },
+): TaskBriefRow {
+  const task = ctx.db.select().from(tasks).where(eq(tasks.id, input.taskId)).get();
+  if (!task) throw new NotFoundError(`task ${input.taskId} not found`);
+  requireGroupManager(ctx.db, task.groupId, { type: "user", id: input.actorUserId });
+  requireActiveGroup(ctx.db, task.groupId);
+  const goal = input.goal.trim();
+  if (!goal || goal.length > 2000) throw new ValidationError("goal must be 1-2000 characters");
+  const context = input.context?.trim() || null;
+  const acceptance = input.acceptance?.trim() || null;
+  const constraints = input.constraints?.trim() || null;
+  for (const [name, value] of [
+    ["context", context],
+    ["acceptance", acceptance],
+    ["constraints", constraints],
+  ] as const) {
+    if (value !== null && value.length > 8000) {
+      throw new ValidationError(`${name} must be at most 8000 characters`);
+    }
+  }
+  const now = ctx.now();
+  const existing = ctx.db.select().from(taskBriefs).where(eq(taskBriefs.taskId, task.id)).get();
+  if (existing) {
+    ctx.db
+      .update(taskBriefs)
+      .set({
+        goal,
+        context,
+        acceptance,
+        constraints,
+        updatedByUserId: input.actorUserId,
+        updatedAt: now,
+      })
+      .where(eq(taskBriefs.taskId, task.id))
+      .run();
+  } else {
+    ctx.db
+      .insert(taskBriefs)
+      .values({
+        taskId: task.id,
+        goal,
+        context,
+        acceptance,
+        constraints,
+        updatedByUserId: input.actorUserId,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+  }
+  return ctx.db.select().from(taskBriefs).where(eq(taskBriefs.taskId, task.id)).get()!;
+}
+
+export function listTaskFindings(
+  ctx: RoomContext,
+  input: { taskId: string; viewer: Actor; limit?: number },
+): TaskFindingRow[] {
+  taskForViewer(ctx, input.taskId, input.viewer);
+  return ctx.db
+    .select()
+    .from(taskFindings)
+    .where(eq(taskFindings.taskId, input.taskId))
+    .orderBy(asc(taskFindings.createdAt), asc(taskFindings.id))
+    .limit(Math.min(Math.max(input.limit ?? 50, 1), 200))
+    .all();
+}
+
+export function addTaskFinding(
+  ctx: RoomContext,
+  input: {
+    taskId: string;
+    agentId: string;
+    kind: "finding" | "artifact";
+    summary: string;
+    detail?: string | null;
+    uri?: string | null;
+  },
+): TaskFindingRow {
+  const task = ctx.db.select().from(tasks).where(eq(tasks.id, input.taskId)).get();
+  if (!task) throw new NotFoundError(`task ${input.taskId} not found`);
+  if (task.assignedAgentId !== input.agentId) {
+    throw new ForbiddenError("only the assigned agent may add findings");
+  }
+  if (["succeeded", "failed", "cancelled"].includes(task.status)) {
+    throw new ConflictError("task is already terminal");
+  }
+  const summary = input.summary.trim();
+  if (!summary || summary.length > 500) {
+    throw new ValidationError("summary must be 1-500 characters");
+  }
+  const detail = input.detail?.trim() || null;
+  const uri = input.uri?.trim() || null;
+  if (detail !== null && detail.length > 8000) {
+    throw new ValidationError("detail must be at most 8000 characters");
+  }
+  if (uri !== null && uri.length > 1000) {
+    throw new ValidationError("uri must be at most 1000 characters");
+  }
+  const row: TaskFindingRow = {
+    id: newId("tfd"),
+    taskId: input.taskId,
+    agentId: input.agentId,
+    kind: input.kind,
+    summary,
+    detail,
+    uri,
+    createdAt: ctx.now(),
+  };
+  ctx.db.insert(taskFindings).values(row).run();
+  return row;
+}
+
+export interface TaskContextView {
+  task: TaskRow;
+  thread: { id: string; title: string; status: string } | null;
+  brief: TaskBriefRow | null;
+  findings: TaskFindingRow[];
+  tokenUsage: number;
+  workspace: { id: string; name: string } | null;
+}
+
+export function getTaskContext(
+  ctx: RoomContext,
+  input: { taskId: string; viewer: Actor },
+): TaskContextView {
+  const task = taskForViewer(ctx, input.taskId, input.viewer);
+  const thread = task.threadId
+    ? (ctx.db
+        .select({ id: threads.id, title: threads.title, status: threads.status })
+        .from(threads)
+        .where(eq(threads.id, task.threadId))
+        .get() ?? null)
+    : null;
+  const brief =
+    ctx.db.select().from(taskBriefs).where(eq(taskBriefs.taskId, task.id)).get() ?? null;
+  const findings = listTaskFindings(ctx, { taskId: task.id, viewer: input.viewer });
+  const workspace = task.workspaceId
+    ? (ctx.db
+        .select({ id: workspaces.id, name: workspaces.name })
+        .from(workspaces)
+        .where(eq(workspaces.id, task.workspaceId))
+        .get() ?? null)
+    : null;
+  return {
+    task,
+    thread,
+    brief,
+    findings,
+    tokenUsage: taskUsageTotal(ctx.db, task.id),
+    workspace,
+  };
+}

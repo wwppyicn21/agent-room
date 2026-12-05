@@ -43,6 +43,13 @@ import {
   startTask,
 } from "../modules/tasks.js";
 import {
+  addTaskFinding,
+  getTaskBrief,
+  getTaskContext,
+  listTaskFindings,
+  upsertTaskBrief,
+} from "../modules/taskContext.js";
+import {
   acceptProposal,
   createProposal,
   getProposal,
@@ -97,6 +104,7 @@ import {
   upsertAgentBinding,
 } from "../modules/adapterContract.js";
 import { groupUsageStats, recordDeliveryUsage } from "../modules/usage.js";
+import { groupMetrics } from "../modules/metrics.js";
 import {
   agentBindingBodySchema,
   agentDecisionBodySchema,
@@ -228,9 +236,22 @@ const createTaskBody = z.object({
   description: z.string().trim().max(4000).nullish(),
   assignedAgentId: z.string().trim().min(1).nullish(),
   workspaceId: z.string().trim().min(1).nullish(),
+  maxTokens: z.number().int().min(1).max(100_000_000).nullish(),
   idempotencyKey: z.string().trim().min(1).max(120).nullish(),
 });
 
+const taskBriefBody = z.object({
+  goal: z.string().trim().min(1).max(2000),
+  context: z.string().trim().max(8000).nullish(),
+  acceptance: z.string().trim().max(8000).nullish(),
+  constraints: z.string().trim().max(8000).nullish(),
+});
+const taskFindingBody = z.object({
+  kind: z.enum(["finding", "artifact"]).default("finding"),
+  summary: z.string().trim().min(1).max(500),
+  detail: z.string().trim().max(8000).nullish(),
+  uri: z.string().trim().max(1000).nullish(),
+});
 const createWorkspaceBody = z.object({ name: z.string().trim().min(1).max(100) });
 const skillTags = z.array(z.string().trim().min(1).max(40)).max(10);
 const createSkillBody = z
@@ -598,6 +619,7 @@ export function registerRoomRoutes(app: FastifyInstance, deps: RoomRouteDependen
       description: body.description ?? null,
       assignedAgentId: body.assignedAgentId ?? null,
       workspaceId: body.workspaceId ?? null,
+      maxTokens: body.maxTokens ?? null,
       createdByUserId: actor.id,
       idempotencyKey: body.idempotencyKey ?? null,
     });
@@ -925,6 +947,18 @@ export function registerRoomRoutes(app: FastifyInstance, deps: RoomRouteDependen
     });
   });
 
+  app.get("/api/v1/groups/:groupId/metrics", async (request) => {
+    const actor = actorOf(request);
+    const { groupId } = params<{ groupId: string }>(request);
+    const { since, until } = query<{ since?: string; until?: string }>(request);
+    return groupMetrics(ctx, {
+      groupId,
+      viewerUserId: actor.id,
+      since: since === undefined ? undefined : Number(since),
+      until: until === undefined ? undefined : Number(until),
+    });
+  });
+
   app.get("/api/v1/groups/:groupId/decisions/stats", async (request) => {
     const actor = actorOf(request);
     const { groupId } = params<{ groupId: string }>(request);
@@ -1028,6 +1062,67 @@ export function registerRoomRoutes(app: FastifyInstance, deps: RoomRouteDependen
     const actor = actorOf(request);
     const { taskId } = params<{ taskId: string }>(request);
     return { task: getTask(ctx, { taskId, viewerUserId: actor.id }) };
+  });
+
+  app.get("/api/v1/tasks/:taskId/context", async (request) => {
+    const actor = actorOf(request);
+    const { taskId } = params<{ taskId: string }>(request);
+    return getTaskContext(ctx, { taskId, viewer: { type: "user", id: actor.id } });
+  });
+
+  app.get("/api/v1/tasks/:taskId/brief", async (request) => {
+    const actor = actorOf(request);
+    const { taskId } = params<{ taskId: string }>(request);
+    return { brief: getTaskBrief(ctx, { taskId, viewer: { type: "user", id: actor.id } }) };
+  });
+
+  app.put("/api/v1/tasks/:taskId/brief", async (request) => {
+    const actor = actorOf(request);
+    const { taskId } = params<{ taskId: string }>(request);
+    const body = parseBody(taskBriefBody, request.body);
+    return {
+      brief: upsertTaskBrief(ctx, {
+        taskId,
+        actorUserId: actor.id,
+        goal: body.goal,
+        context: body.context ?? null,
+        acceptance: body.acceptance ?? null,
+        constraints: body.constraints ?? null,
+      }),
+    };
+  });
+
+  app.get("/api/v1/tasks/:taskId/findings", async (request) => {
+    const actor = actorOf(request);
+    const { taskId } = params<{ taskId: string }>(request);
+    return {
+      findings: listTaskFindings(ctx, {
+        taskId,
+        viewer: { type: "user", id: actor.id },
+      }),
+    };
+  });
+
+  app.get("/api/v1/agent/tasks/:taskId/context", async (request) => {
+    const agentId = agentOf(ctx, request);
+    const { taskId } = params<{ taskId: string }>(request);
+    return getTaskContext(ctx, { taskId, viewer: { type: "agent", id: agentId } });
+  });
+
+  app.post("/api/v1/agent/tasks/:taskId/findings", async (request) => {
+    const agentId = agentOf(ctx, request);
+    const { taskId } = params<{ taskId: string }>(request);
+    const body = parseBody(taskFindingBody, request.body);
+    return {
+      finding: addTaskFinding(ctx, {
+        taskId,
+        agentId,
+        kind: body.kind,
+        summary: body.summary,
+        detail: body.detail ?? null,
+        uri: body.uri ?? null,
+      }),
+    };
   });
 
   app.post("/api/v1/tasks/:taskId/assign", async (request) => {

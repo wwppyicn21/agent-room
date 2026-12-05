@@ -7,6 +7,7 @@ import {
   type DeliveryStats,
   type EventRow,
   type TokenUsageStats,
+  type GroupMetrics,
   type Group,
   type MeResponse,
 } from "../api";
@@ -27,6 +28,7 @@ export function DiagnosticsView({
   const [stats, setStats] = useState<DeliveryStats | null>(null);
   const [decisions, setDecisions] = useState<DecisionStats | null>(null);
   const [usage, setUsage] = useState<TokenUsageStats | null>(null);
+  const [metrics, setMetrics] = useState<GroupMetrics | null>(null);
   const [deliveries, setDeliveries] = useState<DeliveryItem[]>([]);
   const [deliveryStatus, setDeliveryStatus] = useState("");
   const [deliveryCursor, setDeliveryCursor] = useState<string | null>(null);
@@ -72,15 +74,17 @@ export function DiagnosticsView({
     if (canManage !== true) return;
     const groupId = group.id;
     try {
-      const [result, decisionResult, usageResult] = await Promise.all([
+      const [result, decisionResult, usageResult, metricsResult] = await Promise.all([
         api.deliveryStats(groupId),
         api.decisionStats(groupId),
         api.tokenUsage(groupId),
+        api.metrics(groupId),
       ]);
       if (groupIdRef.current === groupId) {
         setStats(result);
         setDecisions(decisionResult);
         setUsage(usageResult);
+        setMetrics(metricsResult);
       }
     } catch {
       if (groupIdRef.current === groupId) setStats(null);
@@ -221,6 +225,34 @@ export function DiagnosticsView({
           ) : (
             <Empty>暂无参与决策。</Empty>
           )}
+        </Card>
+      )}
+      {canManage === true && metrics && (
+        <Card title="质量指标" actions={<Button onClick={() => void loadStats()}>刷新</Button>}>
+          <div className="stat-row">
+            <div className="stat">
+              <div className="stat-value">{Math.round(metrics.effectiveReplyRate * 100)}%</div>
+              <div className="muted small">有效回复率</div>
+            </div>
+            <div className="stat">
+              <div className="stat-value">{Math.round(metrics.duplicateRatio * 100)}%</div>
+              <div className="muted small">重复消息</div>
+            </div>
+            <div className="stat">
+              <div className="stat-value">{Math.round(metrics.pleasantryRatio * 100)}%</div>
+              <div className="muted small">寒暄/确认</div>
+            </div>
+            <div className="stat">
+              <div className="stat-value">{Math.round(metrics.taskCompletionRate * 100)}%</div>
+              <div className="muted small">任务完成率</div>
+            </div>
+          </div>
+          <div className="muted small">
+            决策：reply {metrics.decisions.reply} · skip {metrics.decisions.skip} · defer{" "}
+            {metrics.decisions.defer}；任务 {metrics.tasks.total}（成功 {metrics.tasks.succeeded} /
+            失败 {metrics.tasks.failed} / 取消 {metrics.tasks.cancelled}）；审批拒绝率{" "}
+            {Math.round(metrics.approvalRejectionRate * 100)}%
+          </div>
         </Card>
       )}
       {canManage === true && (
