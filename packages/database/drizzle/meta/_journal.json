@@ -134,6 +134,20 @@
       "when": 1796429494335,
       "tag": "0018_flashy_groot",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "6",
+      "when": 1796555101452,
+      "tag": "0019_illegal_quasimodo",
+      "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "6",
+      "when": 1796555510447,
+      "tag": "0020_unknown_darkstar",
+      "breakpoints": true
     }
   ]
 }

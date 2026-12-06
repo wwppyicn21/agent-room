@@ -2,15 +2,18 @@ import { eq } from "drizzle-orm";
 import { agentDeliveries, agentUsage, tasks } from "@room/database";
 import { newId } from "@room/protocol";
 import { describe, expect, it } from "vitest";
-import { addMember, createTaskFromMessage } from "../src/modules/index.js";
+import { addMember, createTaskFromMessage, removeMember } from "../src/modules/index.js";
 import { postMessage } from "../src/modules/messages.js";
 import {
   addTaskFinding,
   getTaskBrief,
   getTaskContext,
+  listTaskFindings,
   taskUsageTotal,
   upsertTaskBrief,
 } from "../src/modules/taskContext.js";
+import { ForbiddenError } from "../src/modules/errors.js";
+import { taskFindings } from "@room/database";
 import { markAgentOnline, seedAgent, seedGroup, seedUser, createTestRoom } from "./helpers.js";
 
 function setup() {
@@ -68,6 +71,43 @@ describe("task brief, findings and budget", () => {
     ).toThrow();
   });
 
+  it("revokes task context access after the agent leaves the group", () => {
+    const { room, owner, group, alpha, task } = setup();
+    upsertTaskBrief(room.ctx, {
+      taskId: task.id,
+      actorUserId: owner,
+      goal: "Ship the release",
+    });
+    addTaskFinding(room.ctx, {
+      taskId: task.id,
+      agentId: alpha,
+      kind: "finding",
+      summary: "initial finding",
+    });
+    const before = room.ctx.db.select().from(taskFindings).all().length;
+    removeMember(room.ctx, {
+      groupId: group,
+      actorUserId: owner,
+      memberType: "agent",
+      memberId: alpha,
+    });
+    const viewer = { type: "agent" as const, id: alpha };
+    expect(() => getTaskContext(room.ctx, { taskId: task.id, viewer })).toThrow(ForbiddenError);
+    expect(() => getTaskBrief(room.ctx, { taskId: task.id, viewer })).toThrow(ForbiddenError);
+    expect(() => listTaskFindings(room.ctx, { taskId: task.id, viewer })).toThrow(ForbiddenError);
+    expect(() =>
+      addTaskFinding(room.ctx, {
+        taskId: task.id,
+        agentId: alpha,
+        kind: "finding",
+        summary: "after removal",
+      }),
+    ).toThrow(ForbiddenError);
+    expect(room.ctx.db.select().from(taskFindings).all()).toHaveLength(before);
+    const stored = room.ctx.db.select().from(tasks).where(eq(tasks.id, task.id)).get();
+    expect(stored?.assignedAgentId).toBe(alpha);
+  });
+
   it("records findings and artifacts from the assignee only", () => {
     const { room, alpha, beta, task } = setup();
     const finding = addTaskFinding(room.ctx, {
@@ -91,6 +131,52 @@ describe("task brief, findings and budget", () => {
       viewer: { type: "agent", id: alpha },
     });
     expect(context.findings).toHaveLength(1);
+  });
+
+  it("delivers thread messages while the task cap is null or usage is below it", () => {
+    const { room, owner, group, task } = setup();
+    const source = postMessage(room.ctx, {
+      groupId: group,
+      actor: { type: "user", id: owner },
+      content: "more",
+    });
+    room.ctx.db
+      .insert(agentUsage)
+      .values({
+        id: newId("usg"),
+        deliveryId: null,
+        agentId: task.assignedAgentId!,
+        groupId: group,
+        messageId: source.id,
+        rootMessageId: source.id,
+        taskId: task.id,
+        sessionId: null,
+        model: null,
+        promptTokens: 3,
+        completionTokens: 2,
+        totalTokens: 5,
+        cachedTokens: 0,
+        estimated: true,
+        source: "estimated",
+        createdAt: room.ctx.now(),
+      })
+      .run();
+    const before = room.ctx.db.select().from(agentDeliveries).all().length;
+    postMessage(room.ctx, {
+      groupId: group,
+      actor: { type: "user", id: owner },
+      content: "thread update with null cap",
+      threadId: task.threadId!,
+    });
+    expect(room.ctx.db.select().from(agentDeliveries).all().length).toBe(before + 1);
+    room.ctx.db.update(tasks).set({ maxTokens: 20 }).where(eq(tasks.id, task.id)).run();
+    postMessage(room.ctx, {
+      groupId: group,
+      actor: { type: "user", id: owner },
+      content: "thread update below cap",
+      threadId: task.threadId!,
+    });
+    expect(room.ctx.db.select().from(agentDeliveries).all().length).toBe(before + 2);
   });
 
   it("counts usage against the task budget", () => {

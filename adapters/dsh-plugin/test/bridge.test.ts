@@ -6,6 +6,8 @@ import type {
   AgentClientOptions,
   AgentEvent,
   AgentGroupContext,
+  AgentSkillSummary,
+  AgentTaskContext,
   AgentTaskView,
 } from "@room/agent-sdk";
 import {
@@ -30,6 +32,11 @@ class FakeClient implements RoomClientLike {
   sent: { groupId: string; content: string; options?: Record<string, unknown> }[] = [];
   options: AgentClientOptions | undefined;
   context: AgentGroupContext | undefined;
+  taskContext: AgentTaskContext | undefined;
+  taskContextCalls: string[] = [];
+  skills: AgentSkillSummary[] = [];
+  skillCalls: { groupId?: string }[] = [];
+  failTaskContext = false;
   decisions: {
     groupId: string;
     messageId: string;
@@ -119,6 +126,16 @@ class FakeClient implements RoomClientLike {
     this.contextCalls.push({ groupId, options: options as Record<string, unknown> });
     if (!this.context) throw new Error("no context configured");
     return this.context;
+  }
+  async listSkills(options: { groupId?: string } = {}): Promise<AgentSkillSummary[]> {
+    this.skillCalls.push(options);
+    return this.skills;
+  }
+  async getTaskContext(taskId: string): Promise<AgentTaskContext> {
+    this.taskContextCalls.push(taskId);
+    if (this.failTaskContext) throw new Error("task context unavailable");
+    if (!this.taskContext) throw new Error("no task context configured");
+    return this.taskContext;
   }
   failAck(error = "ack failed"): void {
     this.acks.shift()?.reject(new Error(error));
@@ -421,6 +438,19 @@ describe("DSH plugin bridge", () => {
       truncated: false,
       contextMaxChars: 12_000,
     };
+    harness.client.skills = [
+      {
+        id: "skl_1",
+        groupId: "grp_a",
+        name: "Release checklist",
+        description: "Ship safely",
+        tags: ["release"],
+        version: 2,
+        bundleHash: "hash",
+        sizeBytes: 10,
+        updatedAt: 1,
+      },
+    ];
     await harness.bridge.start();
     await waitFor(() => harness.client.connected);
     await harness.deliver(
@@ -442,6 +472,8 @@ describe("DSH plugin bridge", () => {
     expect(background).toContain('You are "this agent"');
     expect(background).toContain('"Alpha room"');
     expect(background).toContain("Alice (user): hello");
+    expect(background).toContain("Release checklist v2: Ship safely");
+    expect(harness.client.skillCalls[0]).toMatchObject({ groupId: "grp_a" });
     expect(background).not.toContain("my own earlier reply");
     expect(background).not.toContain("hello room");
     expect(harness.prompts[0]?.content[0]?.text).toBe("Alice (user): hello room");
@@ -1790,6 +1822,53 @@ describe("pending reply isolation", () => {
     expect(
       (harness.client.usageCalls[0]!.input as { promptTokens: number }).promptTokens,
     ).toBeGreaterThan(0);
+    await harness.bridge.stop();
+  });
+
+
+  it("injects bounded task context for task deliveries", async () => {
+    const harness = makeHarness([{ groupId: "grp_a", sessionId: "ses_a" }]);
+    harness.client.taskContext = {
+      task: { id: "tsk_1", title: "Ship release", status: "running" },
+      thread: null,
+      brief: { goal: "Ship it safely", acceptance: "Checklist exists" },
+      findings: [
+        {
+          id: "tfd_1",
+          taskId: "tsk_1",
+          agentId: "agt_self",
+          kind: "finding",
+          summary: "rollback tested",
+          detail: null,
+          uri: "https://example.test/rollback",
+          createdAt: 1,
+        },
+      ],
+      tokenUsage: 42,
+      workspace: { id: "wks_1", name: "release" },
+    };
+    await harness.bridge.start();
+    await waitFor(() => harness.client.connected);
+    await harness.deliver(messageEvent({ taskId: "tsk_1" }));
+    const text = harness.prompts[0]?.content[0]?.text ?? "";
+    expect(harness.client.taskContextCalls).toEqual(["tsk_1"]);
+    expect(text).toContain("Task context");
+    expect(text).toContain("Ship it safely");
+    expect(text).toContain("rollback tested");
+    expect(text).toContain("https://example.test/rollback");
+    expect(text).toContain("Token usage so far: 42");
+    expect(harness.injections[0]?.content[0]?.text).toContain("Current task brief");
+    expect(harness.injections[0]?.content[0]?.text).toContain("Ship it safely");
+    await harness.bridge.stop();
+  });
+
+  it("keeps the delivery when task context is unavailable", async () => {
+    const harness = makeHarness([{ groupId: "grp_a", sessionId: "ses_a" }]);
+    harness.client.failTaskContext = true;
+    await harness.bridge.start();
+    await waitFor(() => harness.client.connected);
+    await harness.deliver(messageEvent({ taskId: "tsk_1" }));
+    expect(harness.prompts[0]?.content[0]?.text).toContain("hello room");
     await harness.bridge.stop();
   });
 });

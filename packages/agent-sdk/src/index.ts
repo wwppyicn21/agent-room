@@ -121,6 +121,26 @@ export interface AgentTaskView {
   workspace: Record<string, unknown> | null;
 }
 
+export interface AgentTaskFinding {
+  id: string;
+  taskId: string;
+  agentId: string;
+  kind: "finding" | "artifact";
+  summary: string;
+  detail: string | null;
+  uri: string | null;
+  createdAt: number;
+}
+
+export interface AgentTaskContext {
+  task: Record<string, unknown>;
+  thread: Record<string, unknown> | null;
+  brief: Record<string, unknown> | null;
+  findings: AgentTaskFinding[];
+  tokenUsage: number;
+  workspace: Record<string, unknown> | null;
+}
+
 export interface AgentContextMessage {
   seq: number;
   id: string;
@@ -468,6 +488,28 @@ export class AgentClient {
     return (await this.getJson(
       `/api/v1/agent/tasks/${encodeURIComponent(taskId)}`,
     )) as unknown as AgentTaskView;
+  }
+
+  async getTaskContext(taskId: string): Promise<AgentTaskContext> {
+    return (await this.requestJson(`/api/v1/agent/tasks/${encodeURIComponent(taskId)}/context`, {
+      method: "GET",
+    })) as unknown as AgentTaskContext;
+  }
+
+  async addTaskFinding(
+    taskId: string,
+    input: {
+      kind: "finding" | "artifact";
+      summary: string;
+      detail?: string;
+      uri?: string;
+    },
+  ): Promise<AgentTaskFinding> {
+    const body = await this.requestJson(
+      `/api/v1/agent/tasks/${encodeURIComponent(taskId)}/findings`,
+      { method: "POST", body: input },
+    );
+    return body.finding as AgentTaskFinding;
   }
 
   /** Bounded group/thread history used to build an agent prompt. */

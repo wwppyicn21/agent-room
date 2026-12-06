@@ -524,17 +524,27 @@ function versionFiles(row: { bundleJson: string }): {
   }
 }
 
-function toAgentSkill(row: SkillRow): AgentSkillView {
+function toAgentSkill(
+  row: SkillRow,
+  version: {
+    name: string;
+    tags: string;
+    description: string;
+    bundleHash: string;
+    sizeBytes: number;
+    createdAt: number;
+  },
+): AgentSkillView {
   return {
     id: row.id,
     groupId: row.groupId,
-    name: row.name,
-    description: row.description,
-    tags: splitTags(row.tags),
+    name: version.name || row.name,
+    description: version.description,
+    tags: splitTags(version.tags || row.tags),
     version: row.currentVersion,
-    bundleHash: row.bundleHash,
-    sizeBytes: row.sizeBytes,
-    updatedAt: row.updatedAt,
+    bundleHash: version.bundleHash,
+    sizeBytes: version.sizeBytes,
+    updatedAt: version.createdAt,
   };
 }
 
@@ -595,6 +605,8 @@ export function publishSkill(
         id: newId("skv"),
         skillId: row.id,
         version,
+        name: row.name,
+        tags: row.tags,
         description: row.description,
         content: row.content,
         bundleJson: JSON.stringify(bundle),
@@ -691,6 +703,8 @@ export function listSkillVersions(
       id: skillVersions.id,
       skillId: skillVersions.skillId,
       version: skillVersions.version,
+      name: skillVersions.name,
+      tags: skillVersions.tags,
       description: skillVersions.description,
       content: skillVersions.content,
       bundleHash: skillVersions.bundleHash,
@@ -732,7 +746,7 @@ export function addSkillFile(
   }
   const now = ctx.now();
   const fileId = newId("skf");
-  ctx.db.transaction((transaction) => {
+  const saved = ctx.db.transaction((transaction) => {
     const db = transaction as unknown as RoomDb;
     db.insert(skillFiles)
       .values({
@@ -764,13 +778,18 @@ export function addSkillFile(
       metadata: { groupId: row.groupId, path: input.path, sizeBytes: input.content.length },
       createdAt: now,
     });
+    return db
+      .select()
+      .from(skillFiles)
+      .where(and(eq(skillFiles.skillId, row.id), eq(skillFiles.path, input.path)))
+      .get()!;
   });
   return {
-    id: fileId,
-    path: input.path,
-    mimeType: input.mimeType,
-    sizeBytes: Buffer.byteLength(input.content, "utf8"),
-    updatedAt: now,
+    id: saved.id,
+    path: saved.path,
+    mimeType: saved.mimeType,
+    sizeBytes: saved.sizeBytes,
+    updatedAt: saved.updatedAt,
   };
 }
 
@@ -842,18 +861,28 @@ export function listAgentSkills(
       }
     });
   const q = input.q?.trim().toLowerCase();
-  return rows
-    .filter((row) => {
-      if (
-        q &&
-        ![row.name, row.description, row.tags].some((value) => value.toLowerCase().includes(q))
-      ) {
-        return false;
-      }
-      if (input.tag && !splitTags(row.tags).includes(input.tag.toLowerCase())) return false;
-      return true;
-    })
-    .map(toAgentSkill);
+  const tag = input.tag?.trim().toLowerCase();
+  const views: AgentSkillView[] = [];
+  for (const row of rows) {
+    const version = ctx.db
+      .select()
+      .from(skillVersions)
+      .where(and(eq(skillVersions.skillId, row.id), eq(skillVersions.version, row.currentVersion)))
+      .get();
+    if (!version) continue;
+    const view = toAgentSkill(row, version);
+    if (
+      q &&
+      ![view.name, view.description, view.tags.join(" ")].some((value) =>
+        value.toLowerCase().includes(q),
+      )
+    ) {
+      continue;
+    }
+    if (tag && !view.tags.includes(tag)) continue;
+    views.push(view);
+  }
+  return views.sort((a, b) => b.updatedAt - a.updatedAt || b.id.localeCompare(a.id));
 }
 
 export function getAgentSkill(
@@ -883,7 +912,7 @@ export function getAgentSkill(
     sizeBytes,
   }));
   return {
-    skill: toAgentSkill(row),
+    skill: toAgentSkill(row, version),
     instructions: version.content,
     files,
     untrusted: true,

@@ -10,6 +10,7 @@ import {
   upsertAgentBinding,
 } from "../src/modules/adapterContract.js";
 import { registerAgent } from "../src/modules/agents.js";
+import { ValidationError } from "../src/modules/errors.js";
 import { enqueueDelivery } from "../src/modules/events.js";
 import { addMember, createGroup } from "../src/modules/groups.js";
 import { postMessage } from "../src/modules/messages.js";
@@ -229,6 +230,70 @@ describe("adapter capability contract", () => {
       }),
     ).toThrow(/already exists/);
     expect(listGroupDecisions(room.ctx, { groupId: group, actorUserId: owner })).toHaveLength(1);
+    room.close();
+  });
+
+  it("treats every decision field as part of the idempotency key", () => {
+    const room = createTestRoom();
+    const owner = seedUser(room.ctx, "owner");
+    const group = createGroup(room.ctx, { name: "g", createdByUserId: owner }).id;
+    const agent = nativeAgent(room, owner, "dsh");
+    addMember(room.ctx, {
+      groupId: group,
+      actorUserId: owner,
+      memberType: "agent",
+      memberId: agent,
+    });
+    const message = postMessage(room.ctx, {
+      groupId: group,
+      actor: { type: "user", id: owner },
+      content: "defer me",
+    });
+    const wakeAfter = new Date(room.ctx.now() + 60_000).toISOString();
+    const body = {
+      decision: "defer" as const,
+      reasonCode: "busy",
+      reason: "waiting on a dependency",
+      wakeOn: "mention" as const,
+      wakeAfter,
+    };
+    expect(() =>
+      recordAgentDecision(room.ctx, {
+        agentId: agent,
+        groupId: group,
+        messageId: message.id,
+        body: { decision: "defer", reasonCode: "busy", wakeOn: "none" },
+      }),
+    ).toThrow(ValidationError);
+    const first = recordAgentDecision(room.ctx, {
+      agentId: agent,
+      groupId: group,
+      messageId: message.id,
+      body,
+    });
+    expect(
+      recordAgentDecision(room.ctx, {
+        agentId: agent,
+        groupId: group,
+        messageId: message.id,
+        body,
+      }).id,
+    ).toBe(first.id);
+    for (const changed of [
+      { ...body, reason: "different" },
+      { ...body, wakeOn: "next_message" as const },
+      { ...body, wakeAfter: new Date(room.ctx.now() + 120_000).toISOString() },
+      { ...body, reasonCode: "other" },
+    ]) {
+      expect(() =>
+        recordAgentDecision(room.ctx, {
+          agentId: agent,
+          groupId: group,
+          messageId: message.id,
+          body: changed,
+        }),
+      ).toThrow(/different payload/);
+    }
     room.close();
   });
 });

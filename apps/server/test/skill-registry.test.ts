@@ -7,6 +7,7 @@ import {
   getAgentSkill,
   getAgentSkillFile,
   listAgentSkills,
+  listSkillFiles,
   listSkillVersions,
   publishSkill,
   updateSkill,
@@ -95,6 +96,116 @@ describe("skill registry (P2)", () => {
     deprecateSkill(ctx, { skillId: skill.id, actorUserId: owner });
     expect(listAgentSkills(ctx, { agentId })).toEqual([]);
     expect(() => getAgentSkill(ctx, { agentId, skillId: skill.id })).toThrow(NotFoundError);
+    close();
+  });
+
+  it("serves Agent metadata and content from one published version", () => {
+    const { ctx, owner, groupId, agentId, close } = setup();
+    const skill = createSkill(ctx, {
+      groupId,
+      actorUserId: owner,
+      name: "V1",
+      description: "draft one",
+      content: "instructions v1",
+      tags: ["alpha"],
+    });
+    assignSkill(ctx, { skillId: skill.id, agentId, actorUserId: owner });
+    publishSkill(ctx, { skillId: skill.id, actorUserId: owner });
+    const v1 = getAgentSkill(ctx, { agentId, skillId: skill.id });
+    expect(v1.skill).toMatchObject({
+      name: "V1",
+      description: "draft one",
+      tags: ["alpha"],
+      version: 1,
+    });
+    expect(v1.instructions).toBe("instructions v1");
+
+    updateSkill(ctx, {
+      skillId: skill.id,
+      actorUserId: owner,
+      name: "V2 draft",
+      description: "draft two",
+      content: "instructions v2",
+      tags: ["beta"],
+    });
+    addSkillFile(ctx, {
+      skillId: skill.id,
+      actorUserId: owner,
+      path: "docs/new.md",
+      mimeType: "text/markdown",
+      content: "new file",
+    });
+    const stillV1 = getAgentSkill(ctx, { agentId, skillId: skill.id });
+    expect(stillV1.skill).toMatchObject({
+      name: "V1",
+      description: "draft one",
+      tags: ["alpha"],
+      version: 1,
+    });
+    expect(stillV1.instructions).toBe("instructions v1");
+    expect(stillV1.files).toEqual([]);
+    expect(listAgentSkills(ctx, { agentId, q: "V2 draft" })).toEqual([]);
+
+    publishSkill(ctx, { skillId: skill.id, actorUserId: owner });
+    const v2 = getAgentSkill(ctx, { agentId, skillId: skill.id });
+    expect(v2.skill).toMatchObject({
+      name: "V2 draft",
+      description: "draft two",
+      tags: ["beta"],
+      version: 2,
+    });
+    expect(v2.instructions).toBe("instructions v2");
+    expect(v2.files).toEqual([{ path: "docs/new.md", mimeType: "text/markdown", sizeBytes: 8 }]);
+    const versions = listSkillVersions(ctx, { skillId: skill.id, viewerUserId: owner });
+    const first = versions.find((entry) => entry.version === 1);
+    expect(first).toMatchObject({
+      name: "V1",
+      description: "draft one",
+      content: "instructions v1",
+    });
+    close();
+  });
+
+  it("returns the stored file id when the same path is overwritten", () => {
+    const { ctx, owner, groupId, close } = setup();
+    const skill = createSkill(ctx, {
+      groupId,
+      actorUserId: owner,
+      name: "Files",
+      content: "bundle",
+    });
+    const first = addSkillFile(ctx, {
+      skillId: skill.id,
+      actorUserId: owner,
+      path: "docs/a.md",
+      mimeType: "text/markdown",
+      content: "one",
+    });
+    const second = addSkillFile(ctx, {
+      skillId: skill.id,
+      actorUserId: owner,
+      path: "docs/a.md",
+      mimeType: "text/markdown",
+      content: "two",
+    });
+    expect(second.id).toBe(first.id);
+    expect(listSkillFiles(ctx, { skillId: skill.id, viewerUserId: owner })).toEqual([
+      {
+        id: first.id,
+        path: "docs/a.md",
+        mimeType: "text/markdown",
+        sizeBytes: 3,
+        updatedAt: expect.any(Number),
+      },
+    ]);
+    const other = addSkillFile(ctx, {
+      skillId: skill.id,
+      actorUserId: owner,
+      path: "docs/b.md",
+      mimeType: "text/markdown",
+      content: "three",
+    });
+    expect(other.id).not.toBe(first.id);
     close();
   });
 

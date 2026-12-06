@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Agent Room API
-  version: 0.9.4
+  version: 0.9.5
   description: |
     M5 surface: groups, messages, threads, tasks, approvals and events.
     M8 server prerequisite: one-time tickets for the browser realtime WebSocket
@@ -262,6 +262,43 @@ paths:
         "400": { description: Persona is too long }
         "403": { description: System owner or admin required }
         "404": { description: Agent not found }
+  /api/v1/agents/{agentId}/persona/versions:
+    get:
+      summary: List persona versions (system owners and admins)
+      parameters:
+        - name: agentId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Persona versions, newest first }
+        "403": { description: System owner or admin required }
+  /api/v1/agents/{agentId}/persona/rollback:
+    post:
+      summary: Roll back a persona by creating a new version from an old one
+      parameters:
+        - name: agentId
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [version]
+              properties:
+                version: { type: integer, minimum: 1 }
+      responses:
+        "200": { description: Updated Agent with a new persona version }
+        "403": { description: System owner or admin required }
+        "404": { description: Agent or persona version not found }
+  /api/v1/persona-templates:
+    get:
+      summary: List built-in persona templates
+      responses:
+        "200": { description: Persona templates }
   /api/v1/agents/{agentId}/disable:
     post:
       summary: Disable an agent and close its sessions (system owner/admin)

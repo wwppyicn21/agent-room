@@ -64,13 +64,15 @@ The Web **Diagnostics → Token 用量** card renders the same data.
 ## Task budgets
 
 `tasks.max_tokens` is checked before a Thread message is delivered to the
-assigned agent. It is opt-in and independent from `maxTokensPerRoot`. See
+assigned agent. It is opt-in and independent from `maxTokensPerRoot`: Task
+Threads are never checked against the Group Root cap. See
 [`TASK_CONTEXT.md`](TASK_CONTEXT.md) for the handoff APIs.
 
 ## Boundaries
 
 - No USD pricing or billing conversion.
-- No per-Task token budget yet; Tasks inherit the group root cap.
+- `tasks.max_tokens = NULL` disables the Task cap; it does not inherit the Group
+  Root cap. Group Root and Task budgets are separate paths.
 - No automatic Coordinator LLM call.
 - Usage is reported at-least-once from the adapter; the server deduplicates by
   delivery unless the totals disagree (then it rejects with 409).

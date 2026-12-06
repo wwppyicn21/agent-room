@@ -29,6 +29,7 @@ function taskForViewer(ctx: RoomContext, taskId: string, viewer: Actor): TaskRow
   const task = ctx.db.select().from(tasks).where(eq(tasks.id, taskId)).get();
   if (!task) throw new NotFoundError(`task ${taskId} not found`);
   if (viewer.type === "agent") {
+    requireGroupMember(ctx.db, task.groupId, viewer);
     if (task.assignedAgentId !== viewer.id) {
       throw new ForbiddenError("agents may only read tasks assigned to them");
     }
@@ -135,6 +136,7 @@ export function addTaskFinding(
 ): TaskFindingRow {
   const task = ctx.db.select().from(tasks).where(eq(tasks.id, input.taskId)).get();
   if (!task) throw new NotFoundError(`task ${input.taskId} not found`);
+  requireGroupMember(ctx.db, task.groupId, { type: "agent", id: input.agentId });
   if (task.assignedAgentId !== input.agentId) {
     throw new ForbiddenError("only the assigned agent may add findings");
   }

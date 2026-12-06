@@ -11,6 +11,9 @@ import {
   listAgents,
   registerAgentWithKey,
   revokeAgentKey,
+  PERSONA_TEMPLATES,
+  listPersonaVersions,
+  rollbackAgentPersona,
   updateAgentPersona,
 } from "../modules/agents.js";
 import {
@@ -177,6 +180,29 @@ export function registerHttpRoutes(app: FastifyInstance, deps: HttpRouteDependen
         agentId,
         actorUserId: principal.userId,
         persona: body.persona,
+      }),
+    };
+  });
+
+  app.get("/api/v1/persona-templates", async () => ({ templates: PERSONA_TEMPLATES }));
+
+  app.get("/api/v1/agents/:agentId/persona/versions", async (request) => {
+    const principal = requireUserPrincipal(request);
+    const { agentId } = params<{ agentId: string }>(request);
+    return {
+      versions: listPersonaVersions(ctx, { agentId, actorUserId: principal.userId }),
+    };
+  });
+
+  app.post("/api/v1/agents/:agentId/persona/rollback", async (request) => {
+    const principal = requireUserPrincipal(request);
+    const { agentId } = params<{ agentId: string }>(request);
+    const body = parseBody(z.object({ version: z.number().int().positive() }), request.body);
+    return {
+      agent: rollbackAgentPersona(ctx, {
+        agentId,
+        actorUserId: principal.userId,
+        version: body.version,
       }),
     };
   });

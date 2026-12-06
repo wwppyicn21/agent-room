@@ -34,7 +34,7 @@
 说明：
 
 - 根 `typecheck` / `build` 不包含 `adapters/*`；插件必须单独跑 `plugin:*`。这是有意分离，但意味着“根流水线全绿”不能证明插件可构建。
-- `.github/workflows/plugins.yml` 覆盖 `adapters/dsh-plugin`；`adapters/codex` 未进入任何 CI。
+- `.github/workflows/plugins.yml` 覆盖 `adapters/dsh-plugin` 与 `adapters/codex`；Codex Job 执行 `npm ci`、`build:ui` 和 `npm test`，但没有真实 Codex App Server 集成测试。
 - E2E 覆盖登录/群组、消息去重、切群隔离、实时断线补偿、成员移除、Task 看板、Thread、Skill Center；不覆盖 DSH 插件真实 Prompt、skip/defer、Codex。
 
 ## 3. 真实目录与关键模块
@@ -56,7 +56,7 @@ packages/
   config/          唯一环境配置 schema
 adapters/
   dsh-plugin/      DSH Host Plugin（TypeScript）+ client half + 独立测试/CI
-  codex/           独立 Codex Plugin 子项目（未纳入 CI）
+  codex/           独立 Codex Plugin 子项目（CI 含 UI 构建与状态测试，真实 App Server 未验证）
 apps/web/          React Web Client（群聊/Thread/Task/Skill/诊断/管理）
 ```
 
@@ -159,17 +159,17 @@ delivery(eventId, context)
 
 ## 6. 文档差异表
 
-| 来源                                       | 文档说法                                                              | 代码事实                                                              | 处理建议                                                                     |
-| ------------------------------------------ | --------------------------------------------------------------------- | --------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
-| `README.md` 状态                           | M8 完成；M6 卸载/更新未关闭；M7 未开始；49/335 tests、插件 72、E2E 15 | 测试数一致；但 `adapters/codex` 已存在且 README 未提；M7 不是“无代码” | 文档同步时区分“Codex Plugin 代码存在”与“未验收”                              |
-| `docs/PLAN.md` M8/M9 行                    | M8 43 files/291 tests、E2E 9；M9 50/358                               | 当前 49/335、E2E 15；插件 72                                          | 更新数字，保留历史记录                                                       |
-| `docs/ROADMAP.md` M8                       | Completed，43/291、E2E 9                                              | 同上是旧快照                                                          | 更新为当前数字，不改历史里程碑结论                                           |
-| `docs/OPENAPI`（实际 `docs/openapi.yaml`） | 70 ops                                                                | 服务端 80 个 route                                                    | 补 10 个：agent challenge/connect/socket-ticket、WS、agents CRUD/keys/revoke |
-| `adapters/dsh-plugin/DSH_PLUGIN.md` §6     | “Session 不自动创建”                                                  | `autoMapNewGroups` 默认 true，会 `sessionController.create`           | 明确自动映射是显式能力，改文档或默认关闭；与 `AGENTS.md` L19 一起决策        |
-| `DSH_PLUGIN.md` §7                         | 插件测试 19/6 例                                                      | 当前 6 文件/72 例                                                     | 更新计数与覆盖范围                                                           |
-| `README.md` M4                             | “Agent reply/skip”                                                    | skip 只在本进程 ack，服务端无决策事件                                 | 标注 skip 为本地语义，P4 再实现持久决策                                      |
-| `AGENTS.md` L19                            | “找不到时重试而不是自动新建”                                          | 插件自动新建（默认 true）                                             | 计划要求 P0 不改代码；P1/P4 前必须决策                                       |
-| `PLAN.md` M7                               | Codex Plugin 未开始                                                   | `adapters/codex` 已有实现与 README，但无测试/CI                       | 标记为“代码存在、未验收”，不要算完成                                         |
+| 来源                                       | 文档说法                                                              | 代码事实                                                                       | 处理建议                                                                     |
+| ------------------------------------------ | --------------------------------------------------------------------- | ------------------------------------------------------------------------------ | ---------------------------------------------------------------------------- |
+| `README.md` 状态                           | M8 完成；M6 卸载/更新未关闭；M7 未开始；49/335 tests、插件 72、E2E 15 | 测试数一致；但 `adapters/codex` 已存在且 README 未提；M7 不是“无代码”          | 文档同步时区分“Codex Plugin 代码存在”与“未验收”                              |
+| `docs/PLAN.md` M8/M9 行                    | M8 43 files/291 tests、E2E 9；M9 50/358                               | 当前 49/335、E2E 15；插件 72                                                   | 更新数字，保留历史记录                                                       |
+| `docs/ROADMAP.md` M8                       | Completed，43/291、E2E 9                                              | 同上是旧快照                                                                   | 更新为当前数字，不改历史里程碑结论                                           |
+| `docs/OPENAPI`（实际 `docs/openapi.yaml`） | 70 ops                                                                | 服务端 80 个 route                                                             | 补 10 个：agent challenge/connect/socket-ticket、WS、agents CRUD/keys/revoke |
+| `adapters/dsh-plugin/DSH_PLUGIN.md` §6     | “Session 不自动创建”                                                  | `autoMapNewGroups` 默认 true，会 `sessionController.create`                    | 明确自动映射是显式能力，改文档或默认关闭；与 `AGENTS.md` L19 一起决策        |
+| `DSH_PLUGIN.md` §7                         | 插件测试 19/6 例                                                      | 当前 6 文件/72 例                                                              | 更新计数与覆盖范围                                                           |
+| `README.md` M4                             | “Agent reply/skip”                                                    | skip 只在本进程 ack，服务端无决策事件                                          | 标注 skip 为本地语义，P4 再实现持久决策                                      |
+| `AGENTS.md` L19                            | “找不到时重试而不是自动新建”                                          | 插件自动新建（默认 true）                                                      | 计划要求 P0 不改代码；P1/P4 前必须决策                                       |
+| `PLAN.md` M7                               | Codex Plugin 未开始                                                   | `adapters/codex` 有实现、状态测试与 CI（含 UI 构建），但无真实 App Server 集成 | 标记为“代码存在、未验收”，不要算完成                                         |
 
 补充：`docs/openapi.yaml` 路径参数用 `{param}`，服务端用 `:param`；本审计比较时已归一化。OpenAPI 还缺少 Agent WS/agent auth 的文档，但这两类端点是协议核心，补文档优先级应高于普通 CRUD。
 
@@ -181,7 +181,7 @@ delivery(eventId, context)
 2. **没有投递证据分级**：服务端 `acked` 只代表客户端确认；没有 `accepted`、`transcript_confirmed`、`turn_started` 等可验证状态。
 3. **自动创建 Session 与文档/AGENTS 冲突**：默认 `autoMapNewGroups=true`，会改变用户工作区；需要产品决策和显式开关。
 4. **DSH 证据不足**：没有 Session transcript 的外部校验；“Prompt 被接受”不等于“原文进入原会话历史”。
-5. **Codex 未验证**：`adapters/codex` 无自动化测试、无 CI；其 README 的能力声明不能作为验收证据。
+5. **Codex 未验证**：`adapters/codex` 已有状态测试、UI 构建与 CI，但没有真实 Codex App Server 集成；其能力声明仍不能作为验收证据。
 
 ### P2 Skills
 
@@ -216,13 +216,13 @@ delivery(eventId, context)
 
 ## 8. 外部 Agent 兼容情况
 
-| 目标                                          | 当前状态             | 证据等级                    | 备注                                                                       |
-| --------------------------------------------- | -------------------- | --------------------------- | -------------------------------------------------------------------------- |
-| DSH（`adapters/dsh-plugin`）                  | 已实现并本地实机验证 | Attached/Native Prompt 候选 | 有 Cordis Session prompt、assistant 回流、失败上报；无 transcript 外部证明 |
-| Codex（`adapters/codex`）                     | 代码存在，未验收     | 未定级                      | 声称 app-server resume + 原生历史；无测试/CI，不能按 A 级宣传              |
-| 通用 SDK / mock agent（`packages/agent-sdk`） | 参考客户端可用       | Pull/WS                     | 用于测试与接入示例，不是宿主 Adapter                                       |
-| ACP                                           | 无实现               | 无                          | 计划允许 ACP 作为可选 runtime，但当前没有                                  |
-| CLI / tmux / 轮询                             | 无专用 Adapter       | 无                          | 不得把 nudge/轮询描述成原文进入原生会话                                    |
+| 目标                                          | 当前状态             | 证据等级                    | 备注                                                                                        |
+| --------------------------------------------- | -------------------- | --------------------------- | ------------------------------------------------------------------------------------------- |
+| DSH（`adapters/dsh-plugin`）                  | 已实现并本地实机验证 | Attached/Native Prompt 候选 | 有 Cordis Session prompt、assistant 回流、失败上报；无 transcript 外部证明                  |
+| Codex（`adapters/codex`）                     | 代码存在，未验收     | 未定级                      | 声称 app-server resume + 原生历史；有状态测试/CI，但无真实 App Server 集成，不能按 A 级宣传 |
+| 通用 SDK / mock agent（`packages/agent-sdk`） | 参考客户端可用       | Pull/WS                     | 用于测试与接入示例，不是宿主 Adapter                                                        |
+| ACP                                           | 无实现               | 无                          | 计划允许 ACP 作为可选 runtime，但当前没有                                                   |
+| CLI / tmux / 轮询                             | 无专用 Adapter       | 无                          | 不得把 nudge/轮询描述成原文进入原生会话                                                     |
 
 建议在 P1 引入明确的 A/B/C/D 能力展示；没有证据就显示较低等级。
 
@@ -241,7 +241,7 @@ delivery(eventId, context)
 ## 10. 建议的最小推进顺序
 
 1. **先决策自动创建 Session**：保留自动映射，但默认关闭；显式开启时在 UI 提示“会在默认工作区新建会话”。同步 AGENTS/DSH_PLUGIN，避免文档与代码冲突。
-2. **P1 先做能力声明与证据**，不急于改 UI：新增 `deliveryMode` / `capabilities` 结构化字段、`accepted` / `transcript_confirmed` / `turn_started` 证据，DSH 只声明它能证明的等级；Codex 先补测试再声明。
+2. **P1 先做能力声明与证据**，不急于改 UI：新增 `deliveryMode` / `capabilities` 结构化字段、`accepted` / `transcript_confirmed` / `turn_started` 证据，DSH 只声明它能证明的等级；Codex 已补状态测试与 UI 构建 CI，真实 App Server 契约测试仍是升级前提。
 3. **P2 按 Agent 最小读取面**：List/Describe/Retrieve + 版本/hash，不先做安装/执行；Skill 内容按不可信输入 fence。
 4. **P4 先做服务端可观测**：`reply/skip/defer` 决策事件 + 原因；再改插件 UI/调度。
 5. P5/P6/P7 按计划顺序，避免一次性并行。

@@ -109,9 +109,9 @@ erDiagram
 
 ### skills / agent_skills
 
-`skills` 按 Group 隔离可复用指令：`id, group_id, name, description, content, source, tags, status, current_version, bundle_hash, size_bytes, published_at, created_by_user_id, created_at, updated_at`；`skills_group_name_uq` 为 `(group_id, lower(name))` 唯一索引，`skills_group_created_idx` 支撑列表。`skill_versions` 保存不可变发布快照，`skill_files` 保存草稿文件；`agent_skills` 为 `(agent_id, skill_id)` 复合主键，另有 `agent_skills_skill_idx`；`skill_id` 随 Skill 级联删除，群成员移除时同时删除该 Agent 的分配。
+`skills` 按 Group 隔离可复用指令：`id, group_id, name, description, content, source, tags, status, current_version, bundle_hash, size_bytes, published_at, created_by_user_id, created_at, updated_at`；`skills_group_name_uq` 为 `(group_id, lower(name))` 唯一索引，`skills_group_created_idx` 支撑列表。`skill_versions` 保存不可变发布快照（含发布时的 `name`/`tags`），`skill_files` 保存草稿文件；`agent_skills` 为 `(agent_id, skill_id)` 复合主键，另有 `agent_skills_skill_idx`；`skill_id` 随 Skill 级联删除，群成员移除时同时删除该 Agent 的分配。
 
-## 4. 索引（71 个显式索引）
+## 4. 索引（72 个显式索引）
 
 | 表                     | 索引                                                                                                                                                             | 用途                                                            |
 | ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
@@ -119,7 +119,7 @@ erDiagram
 | `external_identities`  | `external_identities_issuer_subject_uq`、`external_identities_user_idx`                                                                                          | 登录映射、按用户查                                              |
 | `groups`               | `groups_status_idx`、`groups_created_by_idx`                                                                                                                     | 归档筛选、创建者                                                |
 | `group_members`        | `group_members_member_uq`、`group_members_lookup_idx`、`group_members_group_idx`                                                                                 | 权限判定、反查用户/Agent 所在群                                 |
-| `agents`               | `agents_status_idx`                                                                                                                                              | 在线/离线                                                       |
+| `agents`               | `agents_status_idx`                                                                                                                                              | 在线/离线；`persona_version` 记录当前 Persona 版本              |
 | `agent_keys`           | `agent_keys_fingerprint_uq`、`agent_keys_agent_idx`                                                                                                              | 公钥查找、某 Agent 的 key                                       |
 | `agent_challenges`     | `agent_challenges_nonce_uq`、`agent_challenges_expiry_idx`                                                                                                       | 一次性消费、过期清理                                            |
 | `agent_sessions`       | `agent_sessions_token_uq`、`agent_sessions_agent_idx`、`agent_sessions_expiry_idx`                                                                               | token 校验、在线租约、过期清扫                                  |
@@ -136,6 +136,7 @@ erDiagram
 | `proposals`            | `proposals_agent_source_uq`、`proposals_group_created_idx`、`proposals_group_status_idx`、`proposals_task_idx`                                                   | 同一 Agent 对同一消息同类型仅一次、按群/状态查询                |
 | `skill_versions`       | `skill_versions_skill_version_uq`、`skill_versions_skill_created_idx`                                                                                            | 版本唯一、按 Skill 取历史                                       |
 | `skill_files`          | `skill_files_skill_path_uq`、`skill_files_skill_idx`                                                                                                             | 路径唯一、按 Skill 列文件                                       |
+| `persona_versions`     | `persona_versions_agent_version_uq`、`persona_versions_agent_created_idx`                                                                                        | 版本唯一、按 Agent 取历史                                       |
 | `approvals`            | `approvals_task_idx`、`approvals_status_idx`                                                                                                                     | 任务审批列表、待审批筛选                                        |
 | `workspaces`           | `workspaces_group_name_uq`、`workspaces_group_created_idx`                                                                                                       | 群内重名、按群组列出 Workspace                                  |
 | `audit_logs`           | `audit_logs_created_idx`、`audit_logs_actor_idx`                                                                                                                 | 时间线、按操作者                                                |

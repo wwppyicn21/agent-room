@@ -5,9 +5,19 @@ Persona 是 Agent 在 Agent Room 中的一段背景身份说明（最多 4000 �
 ## 数据与权限
 
 - `agents.persona`：文本，默认空。
+- `agents.persona_version`：当前版本号。
+- `persona_versions`：每次保存的不可变快照（版本、正文、备注、操作者、时间）。
 - 注册 Agent 时可提供 `persona`；之后通过 `PATCH /api/v1/agents/:agentId/persona` 修改。
 - 只有系统 owner/admin 可以修改；群管理员、Agent 自身、普通成员都不能修改。
 - 修改写入 `agent.persona_updated` 事件与 `agent.persona_update` 审计；不记录正文长度以外的内容。
+
+## 版本与模板
+
+- 每次保存都会新增一个版本，不覆盖历史。
+- `GET /api/v1/agents/:agentId/persona/versions` 列出历史（仅系统 owner/admin）。
+- `POST /api/v1/agents/:agentId/persona/rollback` 以 `{version}` 回滚；回滚会写入一个**新版本**，备注为 `rollback from vN`，不删除中间历史。
+- `GET /api/v1/persona-templates` 返回 5 个内置模板（发布工程师、代码审查者、QA、研究员、协调者），仅用于填充编辑器。
+- Web：Agents 详情页可选择模板、查看最近版本并回滚。
 
 ## 注入时机
 
@@ -21,3 +31,4 @@ Persona 是 Agent 在 Agent Room 中的一段背景身份说明（最多 4000 �
 - 不用于跨群共享：每个 Agent 的 persona 是全局档案，但注入时只发送该 Agent 当前所在群的背景。
 - 不包含 API Key、Token、私钥或密码。
 - 修改 persona 不会改变 Agent 的权限、能力声明或 delivery mode。
+- 新版本不会立即改写已有 Session 的历史背景；下一次背景版本变化或 Session 重建时生效。

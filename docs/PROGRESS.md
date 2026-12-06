@@ -11,7 +11,7 @@
 | M9 Deployment | 本地交付完成（静态 Web、备份/恢复、release 切换）；目标机 systemd/Tunnel/Access/真实备份恢复待验收 |
 | Windows 接管基线 | 完成（2026-11-30）：pnpm 12 工作流、E:→H: 盘符迁移、同源单进程、插件工作区下拉、群聊重复创建修复 |
 
-验证基线：**53 files / 383 tests**；`pnpm e2e` 15 passed；`lint` / `typecheck` / `format:check` / `build` 全部通过。Windows 全量单测有 1 例 realtime presence 时序抖动（`apps/server/test/realtime.test.ts`），单跑通过；以 Linux CI 结果为准。
+验证基线：**57 files / 383 tests**；`pnpm e2e` 15 passed；`lint` / `typecheck` / `format:check` / `build` 全部通过。Windows 全量单测有 1 例 realtime presence 时序抖动（`apps/server/test/realtime.test.ts`），单跑通过；以 Linux CI 结果为准。
 
 服务端前置提交：`9dae94e`（浏览器实时 WebSocket）、`783ead7`（Agent HTTP Room Tools）、
 `1432b42`（Delivery 诊断 + Agent Presence）、`8b30fed`（用户管理端点）。
@@ -1321,3 +1321,25 @@ M6 卸载/更新验收、M7、M9。
 - 新增 `docs/PLAN_AUDIT_2026-12-06.md`，逐项核对 P0–P7 与 M0–M9 的实现证据和文档差异。
 - 结论：P0/P4/P5 完成；P1 核心完成但缺 A/B/C/D UI 与原生 transcript 契约测试；P2 后端/SDK 完成但缺插件 Skill 注入与 MCP；P3 基础完成但缺版本/回滚/模板；P6 大部分完成但缺统一 Skill/TaskBrief 背景与质量回归；P7 部分完成，Codex 未验证。
 - ROADMAP 增加增量计划状态表；PLAN 执行表修正 M4/M6/M7/M8/M9 的测试数与状态。
+
+## DSH 审核整改（2026-12-06）
+
+审核报告 7 项全部修复：
+
+1. Agent 移出群后 Task Context / Brief / Findings / Finding 写入统一在服务层 403，HTTP Bearer 同样 403。
+2. Skill 文件 upsert 返回数据库真实行，同路径覆盖 ID 稳定。
+3. `skill_versions` 增加 `name`/`tags`，发布快照完整，Agent 读取历史版本不受 Draft 影响。
+4. Decision 幂等比较 decision/reasonCode/reason/wakeOn/wakeAfter，任一差异 409。
+5. SDK 增加 `getTaskContext`/`addTaskFinding`，DSH 插件把 Task Brief/Findings/Token 用量注入 Prompt（4000 字符截断）。
+6. Task 预算语义明确：`max_tokens = NULL` 不启用 Task cap，Task Thread 不继承 Group Root 预算。
+7. Codex CI 增加 `build:ui`，审计文档改为“有状态测试与 UI CI，无真实 App Server 集成”。
+
+收尾五项：
+
+- P1：Web Agent 列表/详情显示 Adapter 能力等级 A/B/C/D（声明级）。
+- P2：DSH 插件一期背景注入已发布/已分配 Skill 短目录（≤20 条，untrusted）。
+- P3：Persona 不可变版本、回滚（生成新版本）、5 个内置模板。
+- P6：背景版本升至 3，Persona + Skill 目录 + TaskBrief 统一注入。
+- P7：能力等级 UI、Skill 预览/版本/文件、Codex 能力等级说明。
+
+验证：Server 57 files / 383 tests、Plugin 7 files / 81 tests、SDK 27、E2E 15；lint/typecheck/format/build 通过。改动未提交，等待授权。

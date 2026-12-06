@@ -52,16 +52,16 @@ WEB_ROOT=apps/web/dist DATABASE_PATH=./data/room.db pnpm start
 
 ## 页面
 
-| Tab    | 功能                                                                                      |
-| ------ | ----------------------------------------------------------------------------------------- |
-| 群聊   | 历史消息、实时消息、发送/回复/删除、在线 Agent presence                                   |
-| Thread | Thread 列表/详情/消息/事件、从群消息创建、Thread 内回复、关闭 Thread                      |
-| 任务   | 任务列表与详情、从群消息创建、分配、暂停/恢复/取消、审批批准/拒绝                         |
-| 成员   | 成员列表、添加用户/Agent、角色调整（owner/admin/member）、移除                            |
-| Agent  | 全局 Agent 列表、注册、禁用/启用、Key 列表/添加/吊销                                      |
-| 用户   | 系统用户列表、创建、角色调整、禁用/启用（需系统管理员）                                   |
-| 设置   | 群组名称/描述、participationMode、Agent 发言开关、hop/回复预算/限流、Workspace 列表与创建 |
-| 诊断   | Delivery 状态统计与分页列表、事件历史（`events.seq` 游标）                                |
+| Tab    | 功能                                                                                           |
+| ------ | ---------------------------------------------------------------------------------------------- |
+| 群聊   | 历史消息、实时消息、发送/回复/删除、在线 Agent presence                                        |
+| Thread | Thread 列表/详情/消息/事件、从群消息创建、Thread 内回复、关闭 Thread                           |
+| 任务   | 任务列表与详情、从群消息创建、分配、暂停/恢复/取消、审批批准/拒绝                              |
+| 成员   | 成员列表、添加用户/Agent、角色调整（owner/admin/member）、移除                                 |
+| Agent  | 全局 Agent 列表、注册、禁用/启用、Key 列表/添加/吊销、Adapter 能力等级、Persona 模板/版本/回滚 |
+| 用户   | 系统用户列表、创建、角色调整、禁用/启用（需系统管理员）                                        |
+| 设置   | 群组名称/描述、participationMode、Agent 发言开关、hop/回复预算/限流、Workspace 列表与创建      |
+| 诊断   | Delivery 状态统计与分页列表、事件历史（`events.seq` 游标）                                     |
 
 URL 不携带路由；当前 Group 与 dev 邮箱存 localStorage。刷新后重新拉取历史消息，
 实时通道从 `0` 订阅并靠消息 id 去重，因此“刷新恢复历史”不依赖内存状态。
@@ -85,6 +85,7 @@ URL 不携带路由；当前 Group 与 dev 邮箱存 localStorage。刷新后重
 
 - 没有 react-router；页面状态不进入 URL，不能直接分享深链。
 - 浏览器 E2E 已覆盖登录/群组、发消息去重、断线重连补偿、Thread/Task、成员移除后不可读、普通成员任务页、群组 Agent 隔离与 `eventCursor` 断点；仍不做跨浏览器矩阵与视觉回归。
+- Agent 详情显示 Adapter 能力等级（A/B/C/D，声明级，不等于 transcript 已验证）；Persona 支持模板、历史版本与回滚。
 - 文件上传/下载未实现（Server 尚无附件 API）。
 - `Task Progress` 的 run 明细没有独立 REST 端点，UI 展示 Task 级状态与摘要；细粒度 progress 属于后续增强。
 - 实时通道是单进程内存实现；多实例部署需要 M9 评估。
@@ -97,7 +98,9 @@ URL 不携带路由；当前 Group 与 dev 邮箱存 localStorage。刷新后重
 - 创建/删除：Group owner/admin 或系统 owner/admin 可见入口；删除使用站内确认框。
 - 分配：直接为当前 Group 的 Agent 分配或取消分配 Skill。
 - 数据来自 `GET/POST /groups/:groupId/skills`、`PATCH/DELETE /skills/:skillId`、`POST/DELETE /skills/:skillId/agents/:agentId`。
-- 未包含旧版的全局 Skill 市场、跨 Group 共享或执行时自动注入；这些需要后续后端模型。
+- 已发布 Skill 会以短目录（名称/版本/描述）注入 DSH 插件的一期背景；完整正文不自动注入。
+- 卡片「预览」显示当前指令、最近版本与文件清单；发布/弃用、版本与 Agent 读取仍走 REST。
+- 未包含旧版的全局 Skill 市场或跨 Group 共享。
 
 ## 建议页（P7-lite）
 

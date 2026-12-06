@@ -52,3 +52,20 @@
 5. **P7**：Skill/Adapter 诊断 UI 完整化；Codex 仅在真实 App Server 契约测试通过后升级能力等级。
 
 以上 1–4 不改变 SQLite、消息投递与 M1–M8 既有功能。
+
+## 6. 2026-12-06 整改执行结果
+
+| 项             | 原问题                          | 状态 | 证据                                                                 |
+| -------------- | ------------------------------- | ---- | -------------------------------------------------------------------- |
+| P1-UI          | 能力等级未展示                  | 完成 | Agent 列表/详情显示 A/B/C/D，标注声明级                              |
+| P1-TaskContext | Task Context 未进执行链路       | 完成 | SDK `getTaskContext`/`addTaskFinding`；插件注入 Brief/Findings/Token |
+| P1-权限        | Agent 移出群仍可读 Task Context | 修复 | 服务层 + HTTP Bearer 403 测试                                        |
+| P2-注入        | Skill 未进插件背景              | 完成 | 背景注入已发布/已分配 Skill 短目录（≤20）                            |
+| P2-文件        | Skill 文件 upsert 返回旧 ID     | 修复 | 返回数据库真实行回归测试                                             |
+| P2-快照        | Skill 发布快照缺 name/tags      | 修复 | `skill_versions.name/tags` + 迁移回填；Agent 读取按版本              |
+| P3             | 无 persona 版本/回滚/模板       | 完成 | `persona_versions`、回滚生成新版本、5 模板、Web UI                   |
+| P6             | Skill/TaskBrief 未进入统一背景  | 完成 | 背景版本 3：Persona + Skill 目录 + TaskBrief                         |
+| P7             | 无能力/Skill 预览               | 完成 | 能力徽标、Skill 预览/版本/文件；Codex 标 D                           |
+| P1-Decision    | decision 幂等不完整             | 修复 | 全字段比较，差异 409；defer wakeOn=none 必须带 wakeAfter             |
+
+验证：Server `57 files / 383+ tests`、Plugin `7 files / 81 tests`、E2E `15 passed`；lint/typecheck/format/build 通过。

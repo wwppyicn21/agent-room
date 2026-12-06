@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { ApiClient, Group, GroupAgent, Skill, User } from "../api";
+import type { ApiClient, Group, GroupAgent, Skill, SkillFile, SkillVersion, User } from "../api";
+import { formatTime } from "../format";
 import {
   Avatar,
   Button,
@@ -32,6 +33,9 @@ export function SkillsView({
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState<Skill | null>(null);
+  const [preview, setPreview] = useState<Skill | null>(null);
+  const [previewVersions, setPreviewVersions] = useState<SkillVersion[]>([]);
+  const [previewFiles, setPreviewFiles] = useState<SkillFile[]>([]);
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [source, setSource] = useState("");
@@ -153,6 +157,20 @@ export function SkillsView({
       await api.assignSkill(skill.id, agentId);
       notify("已分配给 Agent");
       await load();
+    } catch (cause) {
+      onError(cause);
+    }
+  }
+
+  async function openPreview(skill: Skill) {
+    setPreview(skill);
+    try {
+      const [versions, files] = await Promise.all([
+        api.listSkillVersions(skill.id),
+        api.listSkillFiles(skill.id),
+      ]);
+      setPreviewVersions(versions.versions);
+      setPreviewFiles(files.files);
     } catch (cause) {
       onError(cause);
     }
@@ -341,6 +359,9 @@ export function SkillsView({
                       弃用
                     </button>
                   )}
+                  <button className="link" onClick={() => void openPreview(skill)}>
+                    预览
+                  </button>
                   <button className="link danger-link" onClick={() => setPending(skill)}>
                     删除
                   </button>
@@ -349,6 +370,46 @@ export function SkillsView({
             </Card>
           ))}
         </div>
+      )}
+
+      {preview && (
+        <Card
+          title={`预览：${preview.name}`}
+          actions={<Button onClick={() => setPreview(null)}>关闭</Button>}
+        >
+          <div className="muted small">
+            {preview.description || "(no description)"} · {preview.tags.join(", ") || "no tags"}
+          </div>
+          <h4>当前指令</h4>
+          <pre className="preview-text">{preview.content || "(empty)"}</pre>
+          <h4>版本</h4>
+          {previewVersions.length === 0 && <Empty>还没有发布版本。</Empty>}
+          {previewVersions.slice(0, 5).map((version) => (
+            <div key={version.id} className="list-row">
+              <div>
+                <div>
+                  v{version.version} · {version.name}
+                </div>
+                <div className="muted small">
+                  {formatTime(version.createdAt)} · {version.sizeBytes} bytes
+                </div>
+              </div>
+              <span className="muted small">{version.bundleHash.slice(0, 12)}</span>
+            </div>
+          ))}
+          <h4>文件</h4>
+          {previewFiles.length === 0 && <Empty>没有附件。</Empty>}
+          {previewFiles.map((file) => (
+            <div key={file.id} className="list-row">
+              <div>
+                <div className="mono small">{file.path}</div>
+                <div className="muted small">
+                  {file.mimeType} · {file.sizeBytes} bytes · {file.sha256.slice(0, 12)}
+                </div>
+              </div>
+            </div>
+          ))}
+        </Card>
       )}
 
       <ConfirmDialog

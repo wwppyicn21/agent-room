@@ -1,7 +1,26 @@
 import { useCallback, useEffect, useState } from "react";
-import { ApiClient, type Agent, type AgentKey, type MeResponse } from "../api";
-import { Avatar, Button, Card, ConfirmDialog, Empty, Field, TextArea, TextInput } from "../ui";
+import {
+  ApiClient,
+  type Agent,
+  type AgentKey,
+  type MeResponse,
+  type PersonaTemplate,
+  type PersonaVersion,
+} from "../api";
+import {
+  Avatar,
+  Badge,
+  Button,
+  Card,
+  ConfirmDialog,
+  Empty,
+  Field,
+  Select,
+  TextArea,
+  TextInput,
+} from "../ui";
 import { formatTime, shortId, statusLabel } from "../format";
+import { adapterCapability } from "../capability";
 
 export function AgentsView({
   api,
@@ -25,6 +44,9 @@ export function AgentsView({
   const [revokeTarget, setRevokeTarget] = useState<AgentKey | null>(null);
   const [busy, setBusy] = useState(false);
   const [persona, setPersona] = useState("");
+  const [versions, setVersions] = useState<PersonaVersion[]>([]);
+  const [templates, setTemplates] = useState<PersonaTemplate[]>([]);
+  const [rollbackTarget, setRollbackTarget] = useState<number | null>(null);
   const canAdmin = me.role === "owner" || me.role === "admin";
 
   const load = useCallback(async () => {
@@ -48,6 +70,31 @@ export function AgentsView({
     setPersona(selected?.persona ?? "");
   }, [selected?.id, selected?.persona]);
 
+  useEffect(() => {
+    if (!canAdmin) return;
+    void api
+      .listPersonaTemplates()
+      .then((result) => setTemplates(result.templates))
+      .catch(onError);
+  }, [api, canAdmin, onError]);
+
+  const loadVersions = useCallback(
+    async (agentId: string) => {
+      try {
+        const result = await api.listPersonaVersions(agentId);
+        setVersions(result.versions);
+      } catch (err) {
+        onError(err);
+      }
+    },
+    [api, onError],
+  );
+
+  useEffect(() => {
+    if (selected) void loadVersions(selected.id);
+    else setVersions([]);
+  }, [selected?.id, loadVersions]);
+
   async function savePersona() {
     if (!selected) return;
     setBusy(true);
@@ -64,6 +111,23 @@ export function AgentsView({
       setBusy(false);
     }
   }
+
+  const rollback = async () => {
+    if (!selected || rollbackTarget === null) return;
+    setBusy(true);
+    try {
+      const result = await api.rollbackPersona(selected.id, rollbackTarget);
+      setSelected(result.agent);
+      setPersona(result.agent.persona);
+      await loadVersions(result.agent.id);
+      notify(`已回滚到 v${rollbackTarget}（生成新版本）`);
+      setRollbackTarget(null);
+    } catch (err) {
+      onError(err);
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const loadKeys = async (agent: Agent) => {
     setSelected(agent);
@@ -160,6 +224,8 @@ export function AgentsView({
                       {statusLabel(agent.status)}
                       {agent.online ? " · 在线" : ""}
                       {agent.model ? ` · ${agent.model}` : ""}
+                      {" · "}
+                      能力 {adapterCapability(agent.adapterCapabilities).level}
                     </div>
                   </div>
                 </div>
@@ -229,6 +295,43 @@ export function AgentsView({
                 <div>{formatTime(selected.createdAt)}</div>
               </div>
             </div>
+            {(() => {
+              const capability = adapterCapability(selected.adapterCapabilities);
+              return (
+                <div className="stack">
+                  <div className="row tight">
+                    <Badge
+                      tone={
+                        capability.level === "A" ? "ok" : capability.level === "D" ? "warn" : "info"
+                      }
+                    >
+                      Adapter 能力 {capability.level}
+                    </Badge>
+                    <span className="muted small">{capability.label}</span>
+                  </div>
+                  <div className="muted small">{capability.note}</div>
+                  <div className="muted small">
+                    deliveryModes: {capability.modes.length > 0 ? capability.modes.join(", ") : "—"}
+                  </div>
+                </div>
+              );
+            })()}
+            <Field label="Persona 模板">
+              <Select
+                defaultValue=""
+                onChange={(event) => {
+                  const template = templates.find((item) => item.id === event.target.value);
+                  if (template) setPersona(template.persona);
+                }}
+              >
+                <option value="">选择一个模板…</option>
+                {templates.map((template) => (
+                  <option key={template.id} value={template.id}>
+                    {template.name} — {template.description}
+                  </option>
+                ))}
+              </Select>
+            </Field>
             <Field label="Persona（作为该 Agent 的背景身份，仅群管理员可编辑；不包含密钥或隐私）">
               <TextArea
                 rows={5}
@@ -244,6 +347,22 @@ export function AgentsView({
                 保存 Persona
               </Button>
             )}
+            <div className="stack">
+              {versions.length === 0 && <Empty>暂无 Persona 版本</Empty>}
+              {versions.slice(0, 5).map((version) => (
+                <div key={version.id} className="list-row">
+                  <div>
+                    <div>
+                      v{version.version} {version.note ? `· ${version.note}` : ""}
+                    </div>
+                    <div className="muted small">
+                      {formatTime(version.createdAt)} · {version.content.slice(0, 80)}
+                    </div>
+                  </div>
+                  <Button onClick={() => setRollbackTarget(version.version)}>回滚</Button>
+                </div>
+              ))}
+            </div>
             <div className="list">
               {keys.map((key) => (
                 <div key={key.id} className="list-row">
@@ -277,6 +396,16 @@ export function AgentsView({
           </Card>
         )}
       </div>
+      <ConfirmDialog
+        open={rollbackTarget !== null}
+        title="回滚 Persona"
+        description={`确定回滚到 v${rollbackTarget}？这会生成一个新版本，不会删除历史。`}
+        confirmLabel="回滚"
+        onCancel={() => setRollbackTarget(null)}
+        onConfirm={() => {
+          void rollback();
+        }}
+      />
       <ConfirmDialog
         open={revokeTarget !== null}
         title="吊销密钥"

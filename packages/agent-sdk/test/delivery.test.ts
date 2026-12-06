@@ -91,6 +91,30 @@ function createHarness(
       ticketRequests.push(init ?? {});
       return Response.json({ ticket: "tkt_one", expiresAt: "2026-01-01T00:00:00.000Z" });
     }
+    if (path.endsWith("/api/v1/agent/tasks/task_1/context")) {
+      return Response.json({
+        task: { id: "task_1", title: "Ship", status: "running" },
+        thread: null,
+        brief: { goal: "Ship safely" },
+        findings: [],
+        tokenUsage: 7,
+        workspace: null,
+      });
+    }
+    if (path.endsWith("/api/v1/agent/tasks/task_1/findings")) {
+      return Response.json({
+        finding: {
+          id: "tfd_1",
+          taskId: "task_1",
+          agentId: "agt_1",
+          kind: "finding",
+          summary: "done",
+          detail: null,
+          uri: null,
+          createdAt: 1,
+        },
+      });
+    }
     if (path.includes("/api/v1/agent/tasks/task_1")) {
       return Response.json({
         task: { id: "task_1", status: "running", threadId: "thr_1" },
@@ -582,5 +606,22 @@ describe("agent sdk message acknowledgements", () => {
     await expect(
       client.sendMessageWithAck("grp_1", "hello", { clientMessageId: "sdk-cmid-3" }),
     ).rejects.toThrow(/timed out/);
+  });
+});
+
+describe("agent task context", () => {
+  it("reads task context and posts findings through the agent session", async () => {
+    const { client } = await openClient();
+    const context = await client.getTaskContext("task_1");
+    expect(context).toMatchObject({
+      task: { id: "task_1", title: "Ship" },
+      brief: { goal: "Ship safely" },
+      tokenUsage: 7,
+    });
+    const finding = await client.addTaskFinding("task_1", {
+      kind: "finding",
+      summary: "done",
+    });
+    expect(finding).toMatchObject({ id: "tfd_1", taskId: "task_1", summary: "done" });
   });
 });

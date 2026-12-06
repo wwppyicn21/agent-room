@@ -238,6 +238,9 @@ export function recordAgentDecision(
     if (!input.body.wakeOn && wakeAfter === null) {
       throw new ValidationError("defer requires wakeOn or wakeAfter");
     }
+    if ((input.body.wakeOn === undefined || input.body.wakeOn === "none") && wakeAfter === null) {
+      throw new ValidationError("defer with wakeOn=none requires wakeAfter");
+    }
     if (wakeAfter !== null && wakeAfter <= ctx.now()) {
       throw new ValidationError("defer wakeAfter must be in the future");
     }
@@ -252,13 +255,17 @@ export function recordAgentDecision(
     )
     .get();
   if (existing) {
+    const reason = input.body.reason?.trim() || null;
     if (
       existing.decision === input.body.decision &&
-      existing.reasonCode === input.body.reasonCode
+      existing.reasonCode === input.body.reasonCode &&
+      existing.reason === reason &&
+      existing.wakeOn === (input.body.wakeOn ?? null) &&
+      existing.wakeAfter === wakeAfter
     ) {
       return existing;
     }
-    throw new ConflictError("a decision already exists for this message");
+    throw new ConflictError("a decision already exists for this message with a different payload");
   }
   const now = ctx.now();
   const id = newId("dec");
@@ -272,7 +279,7 @@ export function recordAgentDecision(
       rootMessageId: message.rootMessageId ?? message.id,
       decision: input.body.decision,
       reasonCode: input.body.reasonCode,
-      reason: input.body.reason ?? null,
+      reason: input.body.reason?.trim() || null,
       wakeOn: input.body.wakeOn ?? null,
       wakeAfter,
       createdAt: now,

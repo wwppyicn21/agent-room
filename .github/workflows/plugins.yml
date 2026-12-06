@@ -41,6 +41,8 @@ jobs:
           cache-dependency-path: adapters/codex/package-lock.json
       - name: Install
         run: npm ci --ignore-scripts
+      - name: Build UI
+        run: npm run build:ui
       - name: Test
         run: npm test
 

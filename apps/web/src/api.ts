@@ -265,6 +265,31 @@ export interface Workspace {
   createdAt: number;
 }
 
+export interface SkillVersion {
+  id: string;
+  skillId: string;
+  version: number;
+  name: string;
+  description: string;
+  tags: string[];
+  content: string;
+  bundleHash: string;
+  sizeBytes: number;
+  publishedByUserId: string;
+  createdAt: number;
+}
+
+export interface SkillFile {
+  id: string;
+  skillId: string;
+  path: string;
+  mimeType: string;
+  sizeBytes: number;
+  sha256: string;
+  content: string;
+  updatedAt: number;
+}
+
 export interface Skill {
   id: string;
   groupId: string;
@@ -296,12 +321,30 @@ export interface Agent {
   runtime: string;
   model: string | null;
   capabilities: string;
+  adapterCapabilities?: string;
   persona: string;
   status: string;
   hostId: string | null;
   createdAt: number;
   updatedAt: number;
   online?: boolean;
+}
+
+export interface PersonaVersion {
+  id: string;
+  agentId: string;
+  version: number;
+  content: string;
+  note: string;
+  createdByUserId: string;
+  createdAt: number;
+}
+
+export interface PersonaTemplate {
+  id: string;
+  name: string;
+  description: string;
+  persona: string;
 }
 
 export interface AgentKey {
@@ -709,6 +752,14 @@ export class ApiClient {
     return this.post(`/api/v1/skills/${skillId}/publish`, {});
   }
 
+  listSkillVersions(skillId: string): Promise<{ versions: SkillVersion[] }> {
+    return this.get(`/api/v1/skills/${skillId}/versions`);
+  }
+
+  listSkillFiles(skillId: string): Promise<{ files: SkillFile[] }> {
+    return this.get(`/api/v1/skills/${skillId}/files`);
+  }
+
   deprecateSkill(skillId: string): Promise<{ skill: Skill }> {
     return this.post(`/api/v1/skills/${skillId}/deprecate`, {});
   }
@@ -745,6 +796,18 @@ export class ApiClient {
 
   updateAgentPersona(agentId: string, persona: string): Promise<{ agent: Agent }> {
     return this.patch(`/api/v1/agents/${agentId}/persona`, { persona });
+  }
+
+  listPersonaVersions(agentId: string): Promise<{ versions: PersonaVersion[] }> {
+    return this.get(`/api/v1/agents/${agentId}/persona/versions`);
+  }
+
+  rollbackPersona(agentId: string, version: number): Promise<{ agent: Agent }> {
+    return this.post(`/api/v1/agents/${agentId}/persona/rollback`, { version });
+  }
+
+  listPersonaTemplates(): Promise<{ templates: PersonaTemplate[] }> {
+    return this.get("/api/v1/persona-templates");
   }
 
   listAgentKeys(agentId: string): Promise<{ keys: AgentKey[] }> {

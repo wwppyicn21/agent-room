@@ -6,6 +6,8 @@ import {
   agents,
   agentSessions,
   groupMembers,
+  personaVersions,
+  type PersonaVersionRow,
 } from "@room/database";
 import {
   EMPTY_ADAPTER_CAPABILITIES,
@@ -337,35 +339,138 @@ function normalizePersona(value: string): string {
   return persona;
 }
 
+export const PERSONA_TEMPLATES = [
+  {
+    id: "release-engineer",
+    name: "发布工程师",
+    description: "关注发布安全、回滚与验证步骤。",
+    persona:
+      "负责发布与基础设施。回答简洁，先给风险，再给可执行步骤；涉及生产变更时要求明确回滚方案。",
+  },
+  {
+    id: "code-reviewer",
+    name: "代码审查者",
+    description: "聚焦缺陷、兼容性与可测试性。",
+    persona:
+      "作为严格的代码审查者。优先指出真实缺陷、权限与数据一致性问题；给出最小修复建议，不做无关风格争论。",
+  },
+  {
+    id: "qa",
+    name: "QA",
+    description: "设计验收用例并追踪回归。",
+    persona:
+      "作为 QA，把需求转成可验证的验收标准与回归清单；明确说明已覆盖与未覆盖的场景，不把未执行测试说成通过。",
+  },
+  {
+    id: "researcher",
+    name: "研究员",
+    description: "先取证再下结论，标注不确定性。",
+    persona: "作为研究员，先收集证据与来源，区分事实、推断与未知；结论附上证据边界，不夸大能力。",
+  },
+  {
+    id: "coordinator",
+    name: "协调者",
+    description: "拆解任务、明确交接与依赖。",
+    persona:
+      "作为协调者，把目标拆成可执行任务，明确负责人、依赖与验收条件；避免代替执行者做技术决策。",
+  },
+] as const;
+
+function writePersonaVersion(
+  ctx: RoomContext,
+  agent: AgentRow,
+  content: string,
+  actorUserId: string,
+  note: string,
+): AgentRow {
+  const now = ctx.now();
+  const version = agent.personaVersion + 1;
+  try {
+    ctx.db.transaction((transaction) => {
+      const db = transaction as unknown as RoomDb;
+      db.insert(personaVersions)
+        .values({
+          id: newId("pvs"),
+          agentId: agent.id,
+          version,
+          content,
+          note,
+          createdByUserId: actorUserId,
+          createdAt: now,
+        })
+        .run();
+      db.update(agents)
+        .set({ persona: content, personaVersion: version, updatedAt: now })
+        .where(eq(agents.id, agent.id))
+        .run();
+      appendEvent(db, {
+        type: "agent.persona_updated",
+        actor: { type: "user", id: actorUserId },
+        groupId: null,
+        payload: { agentId: agent.id, personaVersion: version, note: note || null },
+        createdAt: now,
+      });
+      recordAudit(db, {
+        actorType: "user",
+        actorId: actorUserId,
+        action: "agent.persona_update",
+        targetType: "agent",
+        targetId: agent.id,
+        metadata: { version, note, length: content.length },
+        createdAt: now,
+      });
+    });
+  } catch (error) {
+    if (isUniqueViolation(error)) {
+      throw new ConflictError("persona was updated concurrently; retry");
+    }
+    throw error;
+  }
+  return requireAgent(ctx.db, agent.id);
+}
+
 export function updateAgentPersona(
   ctx: RoomContext,
   input: { agentId: string; actorUserId: string; persona: string },
 ): AgentRow {
   requireSystemAdmin(ctx.db, input.actorUserId);
   const agent = requireAgent(ctx.db, input.agentId);
-  const persona = normalizePersona(input.persona);
-  const now = ctx.now();
-  ctx.db.transaction((transaction) => {
-    const db = transaction as unknown as RoomDb;
-    db.update(agents).set({ persona, updatedAt: now }).where(eq(agents.id, agent.id)).run();
-    appendEvent(db, {
-      type: "agent.persona_updated",
-      actor: { type: "user", id: input.actorUserId },
-      groupId: null,
-      payload: { agentId: agent.id, personaUpdated: true },
-      createdAt: now,
-    });
-    recordAudit(db, {
-      actorType: "user",
-      actorId: input.actorUserId,
-      action: "agent.persona_update",
-      targetType: "agent",
-      targetId: agent.id,
-      metadata: { length: persona.length },
-      createdAt: now,
-    });
-  });
-  return requireAgent(ctx.db, agent.id);
+  return writePersonaVersion(ctx, agent, normalizePersona(input.persona), input.actorUserId, "");
+}
+
+export function listPersonaVersions(
+  ctx: RoomContext,
+  input: { agentId: string; actorUserId: string },
+): PersonaVersionRow[] {
+  requireSystemAdmin(ctx.db, input.actorUserId);
+  requireAgent(ctx.db, input.agentId);
+  return ctx.db
+    .select()
+    .from(personaVersions)
+    .where(eq(personaVersions.agentId, input.agentId))
+    .orderBy(desc(personaVersions.version))
+    .all();
+}
+
+export function rollbackAgentPersona(
+  ctx: RoomContext,
+  input: { agentId: string; actorUserId: string; version: number },
+): AgentRow {
+  requireSystemAdmin(ctx.db, input.actorUserId);
+  const agent = requireAgent(ctx.db, input.agentId);
+  const row = ctx.db
+    .select()
+    .from(personaVersions)
+    .where(and(eq(personaVersions.agentId, agent.id), eq(personaVersions.version, input.version)))
+    .get();
+  if (!row) throw new NotFoundError(`persona version ${input.version} not found`);
+  return writePersonaVersion(
+    ctx,
+    agent,
+    row.content,
+    input.actorUserId,
+    `rollback from v${input.version}`,
+  );
 }
 
 export function registerAgentWithKey(

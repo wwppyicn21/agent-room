@@ -23,6 +23,8 @@ import { createRoomContext, type RoomContext } from "../src/modules/context.js";
 import { addMember, createGroup, removeMember } from "../src/modules/groups.js";
 import { createUser } from "../src/modules/users.js";
 import { postMessage } from "../src/modules/messages.js";
+import { createTaskFromMessage } from "../src/modules/tasks.js";
+import { taskFindings } from "@room/database";
 
 interface Harness {
   app: FastifyInstance;
@@ -1041,5 +1043,66 @@ describe("M5 review fix 3 REST revocation", () => {
     expect(accepted.json()).toMatchObject({ status: "accepted" });
     expect(accepted.json().taskId).toBeTruthy();
     expect(ctx.db.select().from(tasks).all()).toHaveLength(1);
+  });
+});
+
+describe("agent task context after group removal", () => {
+  it("rejects an old session once the agent leaves the group", async () => {
+    const { app, ctx, owner } = await setup();
+    const group = createGroup(ctx, { name: "ctx", createdByUserId: owner }).id;
+    const agent = registerAgent(ctx, {
+      displayName: "agent",
+      runtime: "test",
+      actorUserId: owner,
+      capabilities: [],
+    });
+    addMember(ctx, {
+      groupId: group,
+      actorUserId: owner,
+      memberType: "agent",
+      memberId: agent.id,
+    });
+    const token = agentToken(ctx, agent.id);
+    const source = postMessage(ctx, {
+      groupId: group,
+      actor: { type: "user", id: owner },
+      content: "do it",
+    });
+    const task = createTaskFromMessage(ctx, {
+      groupId: group,
+      sourceMessageId: source.id,
+      title: "Context task",
+      assignedAgentId: agent.id,
+      createdByUserId: owner,
+    }).task;
+
+    const before = await app.inject({
+      method: "GET",
+      url: `/api/v1/agent/tasks/${task.id}/context`,
+      headers: { authorization: `Bearer ${token}` },
+    });
+    expect(before.statusCode).toBe(200);
+
+    removeMember(ctx, {
+      groupId: group,
+      actorUserId: owner,
+      memberType: "agent",
+      memberId: agent.id,
+    });
+
+    const after = await app.inject({
+      method: "GET",
+      url: `/api/v1/agent/tasks/${task.id}/context`,
+      headers: { authorization: `Bearer ${token}` },
+    });
+    expect(after.statusCode).toBe(403);
+    const write = await app.inject({
+      method: "POST",
+      url: `/api/v1/agent/tasks/${task.id}/findings`,
+      headers: { authorization: `Bearer ${token}` },
+      payload: { kind: "finding", summary: "should not persist" },
+    });
+    expect(write.statusCode).toBe(403);
+    expect(ctx.db.select().from(taskFindings).all()).toHaveLength(0);
   });
 });

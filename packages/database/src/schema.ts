@@ -134,6 +134,7 @@ export const agents = sqliteTable(
     capabilities: text("capabilities").notNull().default("[]"),
     adapterCapabilities: text("adapter_capabilities").notNull().default("{}"),
     persona: text("persona").notNull().default(""),
+    personaVersion: integer("persona_version").notNull().default(0),
     status: text("status", { enum: ["online", "offline", "disabled"] })
       .notNull()
       .default("offline"),
@@ -141,6 +142,27 @@ export const agents = sqliteTable(
     updatedAt: integer("updated_at").notNull(),
   },
   (table) => [index("agents_status_idx").on(table.status)],
+);
+
+export const personaVersions = sqliteTable(
+  "persona_versions",
+  {
+    id: text("id").primaryKey(),
+    agentId: text("agent_id")
+      .notNull()
+      .references(() => agents.id, { onDelete: "cascade" }),
+    version: integer("version").notNull(),
+    content: text("content").notNull(),
+    note: text("note").notNull().default(""),
+    createdByUserId: text("created_by_user_id")
+      .notNull()
+      .references(() => users.id),
+    createdAt: integer("created_at").notNull(),
+  },
+  (table) => [
+    uniqueIndex("persona_versions_agent_version_uq").on(table.agentId, table.version),
+    index("persona_versions_agent_created_idx").on(table.agentId, table.createdAt),
+  ],
 );
 
 export const agentKeys = sqliteTable(
@@ -403,6 +425,8 @@ export const skillVersions = sqliteTable(
       .notNull()
       .references(() => skills.id, { onDelete: "cascade" }),
     version: integer("version").notNull(),
+    name: text("name").notNull().default(""),
+    tags: text("tags").notNull().default("[]"),
     description: text("description").notNull().default(""),
     content: text("content").notNull().default(""),
     bundleJson: text("bundle_json").notNull().default("[]"),
@@ -796,6 +820,7 @@ export type ExternalIdentityRow = typeof externalIdentities.$inferSelect;
 export type GroupRow = typeof groups.$inferSelect;
 export type GroupMemberRow = typeof groupMembers.$inferSelect;
 export type AgentRow = typeof agents.$inferSelect;
+export type PersonaVersionRow = typeof personaVersions.$inferSelect;
 export type AgentKeyRow = typeof agentKeys.$inferSelect;
 export type AgentChallengeRow = typeof agentChallenges.$inferSelect;
 export type AgentSessionRow = typeof agentSessions.$inferSelect;

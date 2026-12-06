@@ -135,6 +135,16 @@ export const agentDecisionBodySchema = z
         message: "defer requires wakeOn or wakeAfter",
       });
     }
+    if (
+      value.decision === "defer" &&
+      (value.wakeOn === undefined || value.wakeOn === "none") &&
+      !value.wakeAfter
+    ) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "defer with wakeOn=none requires wakeAfter",
+      });
+    }
     if (value.decision !== "defer" && (value.wakeOn || value.wakeAfter)) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
