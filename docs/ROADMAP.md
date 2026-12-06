@@ -1340,6 +1340,21 @@ Web Client 负责人工管理与协作。
 
 未来新增 Agent Runtime 时，优先开发 Plugin，不修改 Room Core，不创建独立 Adapter 产品。
 
+## 增量计划 P0–P7 状态（2026-12-06）
+
+| 阶段 | 状态 | 备注 |
+| --- | --- | --- |
+| P0 审计 | Completed | `docs/AGENTROOM_NEXT_AUDIT.md` |
+| P1 Adapter Contract | Core completed, UI evidence open | capabilities/binding/evidence/decisions 已实现；A/B/C/D 展示与原生 transcript 契约测试未完成 |
+| P2 Skills Registry | Backend/SDK completed, plugin injection open | 版本/文件/发布/Agent Bearer 已实现；插件未注入 Skill 短描述，无 MCP façade |
+| P3 Persona Card | Basic completed, versioning open | 字段/注入/编辑已实现；schema、版本、回滚、模板未完成 |
+| P4 reply/skip/defer | Completed | wakeOn/TTL/prefilter/stats 已实现 |
+| P5 Chat-first Proposal | Completed, auto-accept not implemented | 手动接受/拒绝；无自动接受策略与推荐排序 |
+| P6 Context/Token | Mostly completed | token/预算/Brief/Findings/指标已实现；统一 Skill/TaskBrief 背景与质量回归未完成 |
+| P7 Web/2nd Adapter | Partial | Persona/Skill/Proposal/Token/Decision UI 已有；能力 UI、Skill 预览、真实 Codex 试点未完成 |
+
+详细证据与风险见 `docs/PLAN_AUDIT_2026-12-06.md`。
+
 ## Persona Card（增量计划）
 
 - 状态：P3 已实现基础字段、权限、Web 编辑与 DSH 背景注入。

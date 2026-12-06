@@ -1315,3 +1315,9 @@ M6 卸载/更新验收、M7、M9。
 - P7-lite：Web 新增「建议」页，列出 pending/accepted/rejected/withdrawn Proposal，群管理员可接受（创建 Task）或填写原因拒绝；Skill Center 保持已有发布/分配/弃用能力。
 - 测试：服务端 57 files / 375 tests、插件 79、E2E 15；`pnpm --filter @room/web build` 通过。
 - 边界：Proposal 页面不实时推送（进入页面/切换状态/操作后刷新）；无 Skill 文件/版本详情 UI；无自动接受策略。
+
+## 计划核对（2026-12-06）
+
+- 新增 `docs/PLAN_AUDIT_2026-12-06.md`，逐项核对 P0–P7 与 M0–M9 的实现证据和文档差异。
+- 结论：P0/P4/P5 完成；P1 核心完成但缺 A/B/C/D UI 与原生 transcript 契约测试；P2 后端/SDK 完成但缺插件 Skill 注入与 MCP；P3 基础完成但缺版本/回滚/模板；P6 大部分完成但缺统一 Skill/TaskBrief 背景与质量回归；P7 部分完成，Codex 未验证。
+- ROADMAP 增加增量计划状态表；PLAN 执行表修正 M4/M6/M7/M8/M9 的测试数与状态。
