@@ -90,5 +90,6 @@ DSH 插件 / SDK：
 
 ## 9. Git 状态
 
-- 基线 `1ae2c71`；本轮改动全部未提交，工作区有修改与两个新迁移（`0019`、`0020`）。
-- 未执行 commit / push / 重启 DSH，等待授权。
+- 基线 `1ae2c71`；整改提交 `5931a7d fix: close the DSH review findings and finish the adapter closeout`，已推送 `main`。
+- GitHub Actions：`ci` run `47645856511` success；`plugins` run `47645856606` success。
+- 本轮包含两个新迁移（`0019`、`0020`）；提交后工作区干净。本地 8787 已用新构建重启，DSH 插件已重载，`dsh-live` 在线。
