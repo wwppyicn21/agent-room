@@ -1,5 +1,13 @@
 # 实施记录
 
+## 第四轮代码审查整改（2026-12-06）
+
+- R4-01：0022 迁移 `when` 修正为晚于 0021；新增启动前兼容修复（已按旧时间戳记录 0022 的数据库会把记录前移，缺列时补列与索引），并新增“0021 升级到当前版本”的真实 migrator 测试。
+- R4-02：`addTaskFinding()` 先查幂等记录再判终态；相同 Key 比较 agent/kind/summary/detail/uri，不同返回 409；终态后同 Payload 重放返回原记录。
+- R4-03：无 Task 或 Finding API 不可用时忽略命令行并告警，普通回复继续；API 失败仍中断投递。
+- R4-04：Finding 命令支持 JSON 与带引号的 `key=value`；仅 `summary/detail/uri` 作为字段边界，Summary 内的 `config=enabled` 不再被误拆。
+- 验证：59 files / 386 tests、Plugin 7/84、E2E 15；lint/typecheck/format/build 全过；`db:generate` 无新迁移。
+
 ## 第三轮代码审查整改（2026-12-06）
 
 - Skill 历史元数据：Agent 读取遇到 `metadata_known=0` 不再回退到 Draft 名称/标签，返回空元数据并标记。

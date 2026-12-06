@@ -74,6 +74,42 @@ export interface PragmaSnapshot {
  * Opens the database and applies the runtime pragmas required by the plan:
  * WAL, foreign keys, a write lock timeout and full synchronous writes.
  */
+
+const OLD_0022_MILLIS = 1796572964004;
+const NEW_0022_MILLIS = 1796700000001;
+
+/**
+ * A previous build shipped 0022 with a timestamp older than 0021. Databases that
+ * already ran it therefore report 0021 as their newest migration. Move that
+ * record forward (and add the missing column defensively) before Drizzle runs.
+ */
+function repairFindingIdempotencyMigration(sqlite: Database.Database): void {
+  const hasMigrations = sqlite
+    .prepare(
+      "select name from sqlite_master where type = 'table' and name = '__drizzle_migrations'",
+    )
+    .get();
+  if (!hasMigrations) return;
+  const legacy = sqlite
+    .prepare("select count(*) as count from __drizzle_migrations where created_at = ?")
+    .get(OLD_0022_MILLIS) as { count: number } | undefined;
+  if (!legacy || legacy.count === 0) return;
+  const findings = sqlite
+    .prepare("select name from sqlite_master where type = 'table' and name = 'task_findings'")
+    .get();
+  if (!findings) return;
+  const columns = sqlite.prepare("pragma table_info(task_findings)").all() as { name: string }[];
+  if (!columns.some((column) => column.name === "idempotency_key")) {
+    sqlite.exec("alter table task_findings add column idempotency_key text");
+    sqlite.exec(
+      "create unique index if not exists task_findings_idem_uq on task_findings (task_id, idempotency_key)",
+    );
+  }
+  sqlite
+    .prepare("update __drizzle_migrations set created_at = ? where created_at = ?")
+    .run(NEW_0022_MILLIS, OLD_0022_MILLIS);
+}
+
 export function openDatabase({ path, migrationsFolder }: OpenDatabaseOptions): DatabaseHandle {
   ensurePrivateDirectory(dirname(path));
   if (IS_POSIX) {
@@ -96,6 +132,7 @@ export function openDatabase({ path, migrationsFolder }: OpenDatabaseOptions): D
     try {
       withRestrictedUmask(() => {
         assertNoDuplicateUserEmails(sqlite);
+        repairFindingIdempotencyMigration(sqlite);
         migrate(db, { migrationsFolder });
       });
     } catch (error) {

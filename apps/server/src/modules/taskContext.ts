@@ -148,6 +148,25 @@ export function listTaskFindings(
     .all();
 }
 
+function sameFinding(
+  row: TaskFindingRow,
+  input: {
+    agentId: string;
+    kind: "finding" | "artifact";
+    summary: string;
+    detail: string | null;
+    uri: string | null;
+  },
+): boolean {
+  return (
+    row.agentId === input.agentId &&
+    row.kind === input.kind &&
+    row.summary === input.summary &&
+    (row.detail ?? null) === input.detail &&
+    (row.uri ?? null) === input.uri
+  );
+}
+
 export function addTaskFinding(
   ctx: RoomContext,
   input: {
@@ -166,9 +185,6 @@ export function addTaskFinding(
   if (task.assignedAgentId !== input.agentId) {
     throw new ForbiddenError("only the assigned agent may add findings");
   }
-  if (["succeeded", "failed", "cancelled"].includes(task.status)) {
-    throw new ConflictError("task is already terminal");
-  }
   const summary = input.summary.trim();
   if (!summary || summary.length > 500) {
     throw new ValidationError("summary must be 1-500 characters");
@@ -184,6 +200,23 @@ export function addTaskFinding(
   }
   if (uri !== null && uri.length > 1000) {
     throw new ValidationError("uri must be at most 1000 characters");
+  }
+  const payload = { agentId: input.agentId, kind: input.kind, summary, detail, uri };
+  if (idempotencyKey !== null) {
+    const existing = ctx.db
+      .select()
+      .from(taskFindings)
+      .where(
+        and(eq(taskFindings.taskId, input.taskId), eq(taskFindings.idempotencyKey, idempotencyKey)),
+      )
+      .get();
+    if (existing) {
+      if (sameFinding(existing, payload)) return existing;
+      throw new ConflictError("idempotencyKey was already used for a different finding");
+    }
+  }
+  if (["succeeded", "failed", "cancelled"].includes(task.status)) {
+    throw new ConflictError("task is already terminal");
   }
   const row: TaskFindingRow = {
     id: newId("tfd"),
@@ -205,7 +238,9 @@ export function addTaskFinding(
         and(eq(taskFindings.taskId, input.taskId), eq(taskFindings.idempotencyKey, idempotencyKey)),
       )
       .get();
-    if (existing) return existing;
+    if (existing && sameFinding(existing, payload)) return existing;
+    if (existing)
+      throw new ConflictError("idempotencyKey was already used for a different finding");
   }
   return row;
 }

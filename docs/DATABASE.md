@@ -226,3 +226,7 @@ pnpm --filter @room/database db:generate   # schema.ts -> drizzle/000N_*.sql
 pnpm --filter @room/database db:init       # 打开数据库、应用迁移、打印 pragmas
 node packages/database/scripts/query-plan.mjs  # 打印上面的查询计划
 ```
+
+## 迁移时间戳兼容
+
+`0022_nasty_sphinx` 的 Journal `when` 已修正为晚于 `0021`。启动前兼容修复会把按旧时间戳记录的 `0022` 记录前移；若数据库缺少 `idempotency_key`，先补列与唯一索引，避免重复 ALTER。新库与停在 `0021` 的库均由真实 Drizzle migrator 测试覆盖。

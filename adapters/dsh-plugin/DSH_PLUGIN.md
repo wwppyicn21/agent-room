@@ -215,10 +215,15 @@ pnpm test        # 全量；插件集成测试会启动真实 Room Server 与真
 - Published skills assigned to the bound Agent are injected once in the background: a short
   directory plus the full instructions of up to five skills, always inside an `untrusted data`
   fence. They are never treated as system or developer instructions.
-- A final assistant message may contain `[finding] summary=... detail=... uri=...` or
-  `[artifact] summary=... uri=...` lines for a Task delivery. The plugin writes them through
-  `POST /api/v1/agent/tasks/:taskId/findings`, strips the lines, and does not post them to the
-  group. Lines without a Task are ignored with a warning.
+- A final assistant message may contain `[finding] ...` or `[artifact] ...` lines for a Task
+  delivery. The plugin writes them through `POST /api/v1/agent/tasks/:taskId/findings`, strips the
+  lines, and does not post them to the group.
+  - JSON form: `[finding] {"summary":"...","detail":"...","uri":"..."}`.
+  - Legacy form: `summary=... detail=... uri=...`; only these three keys split fields, values may
+    use single or double quotes with `\"` / `\'` escapes.
+- Without a Task (or without the Finding API), the command line is ignored with a warning and the
+  normal reply continues. An API failure interrupts the delivery and is retried or failed by the
+  usual status rules; the command must not be silently marked complete.
 - Task context is sent as fenced JSON. If the one-time background already carries the Task Brief,
   the per-turn Task context omits it to avoid duplication.
 - A 401/403/404 from the Task context endpoint fails the delivery closed; transient 5xx/network

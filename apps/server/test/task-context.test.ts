@@ -12,7 +12,7 @@ import {
   taskUsageTotal,
   upsertTaskBrief,
 } from "../src/modules/taskContext.js";
-import { ForbiddenError } from "../src/modules/errors.js";
+import { ConflictError, ForbiddenError } from "../src/modules/errors.js";
 import { taskFindings } from "@room/database";
 import { markAgentOnline, seedAgent, seedGroup, seedUser, createTestRoom } from "./helpers.js";
 
@@ -151,6 +151,25 @@ describe("task brief, findings and budget", () => {
     });
     expect(second.id).toBe(first.id);
     expect(room.ctx.db.select().from(taskFindings).all()).toHaveLength(1);
+
+    room.ctx.db.update(tasks).set({ status: "succeeded" }).where(eq(tasks.id, task.id)).run();
+    const replay = addTaskFinding(room.ctx, {
+      taskId: task.id,
+      agentId: alpha,
+      kind: "finding",
+      summary: "Checklist exists",
+      idempotencyKey: "evt_1:1",
+    });
+    expect(replay.id).toBe(first.id);
+    expect(() =>
+      addTaskFinding(room.ctx, {
+        taskId: task.id,
+        agentId: alpha,
+        kind: "finding",
+        summary: "different payload",
+        idempotencyKey: "evt_1:1",
+      }),
+    ).toThrow(ConflictError);
   });
 
   it("delivers thread messages while the task cap is null or usage is below it", () => {

@@ -1529,24 +1529,23 @@ export class RoomBridge {
         continue;
       }
       commandIndex += 1;
-      if (!turn.taskId || !this.client?.addTaskFinding) {
-        throw new Error(`agent-room: finding for ${turn.eventId} has no task`);
-      }
-      const fields = new Map<string, string>();
-      for (const part of match[2].split(/\s+(?=[a-z]+=)/i)) {
-        const [key, ...rest] = part.split("=");
-        if (key && rest.length > 0) fields.set(key.toLowerCase(), rest.join("="));
-      }
-      const summary = fields.get("summary")?.trim();
-      if (!summary) {
+      const kind = match[1].toLowerCase() === "artifact" ? "artifact" : "finding";
+      const parsed = parseFindingCommand(kind, match[2]);
+      if (!parsed) {
         kept.push(line);
         continue;
       }
+      if (!turn.taskId || !this.client?.addTaskFinding) {
+        this.logger.warn(
+          `agent-room: ignoring ${kind} for ${turn.eventId}: no task or finding API available`,
+        );
+        continue;
+      }
       await this.client.addTaskFinding(turn.taskId, {
-        kind: match[1].toLowerCase() === "artifact" ? "artifact" : "finding",
-        summary,
-        detail: fields.get("detail") ?? null,
-        uri: fields.get("uri") ?? null,
+        kind: parsed.kind,
+        summary: parsed.summary,
+        detail: parsed.detail,
+        uri: parsed.uri,
         idempotencyKey: `${turn.eventId}:${commandIndex}`,
       });
     }
@@ -2012,6 +2011,64 @@ function isPermanentDeliveryError(error: unknown): boolean {
 function errorText(error: unknown): string {
   if (error instanceof Error) return error.message;
   return String(error);
+}
+
+export interface ParsedFindingCommand {
+  kind: "finding" | "artifact";
+  summary: string;
+  detail: string | null;
+  uri: string | null;
+}
+
+function decodeFindingValue(raw: string): string {
+  const value = raw.trim();
+  const quote = value[0];
+  if ((quote === '"' || quote === "'") && value.length >= 2 && value.endsWith(quote)) {
+    const body = value.slice(1, -1);
+    return body.replace(/\\([\\"'])/g, "$1");
+  }
+  return value;
+}
+
+/**
+ * Accepts either a JSON object or the legacy `summary=... detail=... uri=...`
+ * form. Only the three documented keys split fields, so a summary may safely
+ * contain text like `config=enabled`.
+ */
+export function parseFindingCommand(
+  kind: "finding" | "artifact",
+  body: string,
+): ParsedFindingCommand | null {
+  const trimmed = body.trim();
+  if (trimmed.startsWith("{")) {
+    try {
+      const value = JSON.parse(trimmed) as Record<string, unknown>;
+      const summary = typeof value.summary === "string" ? value.summary.trim() : "";
+      if (!summary) return null;
+      return {
+        kind,
+        summary,
+        detail: typeof value.detail === "string" ? value.detail : null,
+        uri: typeof value.uri === "string" ? value.uri : null,
+      };
+    } catch {
+      return null;
+    }
+  }
+  const fields: Record<string, string> = {};
+  for (const part of trimmed.split(/\s+(?=(?:summary|detail|uri)=)/i)) {
+    const match = /^(summary|detail|uri)=([\s\S]*)$/i.exec(part);
+    if (!match) continue;
+    fields[match[1]!.toLowerCase()] = decodeFindingValue(match[2]!);
+  }
+  const summary = fields.summary?.trim();
+  if (!summary) return null;
+  return {
+    kind,
+    summary,
+    detail: fields.detail ?? null,
+    uri: fields.uri ?? null,
+  };
 }
 
 export function parseDefer(text: string): ParticipationResult {

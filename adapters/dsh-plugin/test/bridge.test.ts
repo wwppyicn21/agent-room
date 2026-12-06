@@ -13,6 +13,7 @@ import type {
 import {
   ROOM_BACKGROUND_VERSION,
   RoomBridge,
+  parseFindingCommand,
   renderRoomBackground,
   type DshContextLike,
   type DshSessionEvent,
@@ -1895,5 +1896,31 @@ describe("room background budget", () => {
     expect(text.length).toBeLessThanOrEqual(12000);
     expect(text).toContain("Room rules:");
     expect(text).toContain("Reply once to the message delivered to you");
+  });
+});
+
+
+describe("finding command parser", () => {
+  it("keeps key=value text inside a summary", () => {
+    expect(
+      parseFindingCommand("finding", "summary=检查 config=enabled 是否正确 detail=配置项说明"),
+    ).toEqual({
+      kind: "finding",
+      summary: "检查 config=enabled 是否正确",
+      detail: "配置项说明",
+      uri: null,
+    });
+  });
+
+  it("supports quoted values and JSON commands", () => {
+    expect(parseFindingCommand("artifact", 'summary="release checklist" uri=https://example.test?a=1')).toEqual({
+      kind: "artifact",
+      summary: "release checklist",
+      detail: null,
+      uri: "https://example.test?a=1",
+    });
+    expect(
+      parseFindingCommand("finding", '{"summary":"line one","detail":"config=enabled","uri":null}'),
+    ).toEqual({ kind: "finding", summary: "line one", detail: "config=enabled", uri: null });
   });
 });
