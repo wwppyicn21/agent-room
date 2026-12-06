@@ -137,7 +137,7 @@ export interface AgentTaskContext {
   thread: Record<string, unknown> | null;
   brief: Record<string, unknown> | null;
   findings: AgentTaskFinding[];
-  tokenUsage: number;
+  tokenUsage: { native: number; estimated: number; total: number; limit: number | null };
   workspace: Record<string, unknown> | null;
 }
 
@@ -170,6 +170,7 @@ export interface AgentGroupContext {
 export interface AgentSkillSummary {
   id: string;
   groupId: string;
+  metadataKnown?: boolean;
   name: string;
   description: string;
   tags: string[];
@@ -516,6 +517,7 @@ export class AgentClient {
       summary: string;
       detail?: string;
       uri?: string;
+      idempotencyKey?: string;
     },
   ): Promise<AgentTaskFinding> {
     const body = await this.requestJson(

@@ -251,6 +251,7 @@ const taskFindingBody = z.object({
   summary: z.string().trim().min(1).max(500),
   detail: z.string().trim().max(8000).nullish(),
   uri: z.string().trim().max(1000).nullish(),
+  idempotencyKey: z.string().trim().min(1).max(200).nullish(),
 });
 const createWorkspaceBody = z.object({ name: z.string().trim().min(1).max(100) });
 const skillTags = z.array(z.string().trim().min(1).max(40)).max(10);
@@ -1121,6 +1122,7 @@ export function registerRoomRoutes(app: FastifyInstance, deps: RoomRouteDependen
         summary: body.summary,
         detail: body.detail ?? null,
         uri: body.uri ?? null,
+        idempotencyKey: body.idempotencyKey ?? null,
       }),
     };
   });

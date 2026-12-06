@@ -32,3 +32,9 @@ Persona 是 Agent 在 Agent Room 中的一段背景身份说明（最多 4000 �
 - 不包含 API Key、Token、私钥或密码。
 - 修改 persona 不会改变 Agent 的权限、能力声明或 delivery mode。
 - 新版本不会立即改写已有 Session 的历史背景；下一次背景版本变化或 Session 重建时生效。
+
+## 兼容限制
+
+2026-12-06 之前设置的 Persona 没有历史版本基线；功能上线后首次保存会生成 v1。
+旧 Agent 的详情页会显示「初始版本未记录」，不伪造创建者或历史内容。注册时已带
+Persona 的 Agent 会直接生成 v1 基线。

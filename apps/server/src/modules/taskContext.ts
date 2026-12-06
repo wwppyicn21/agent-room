@@ -1,4 +1,4 @@
-import { asc, eq, sql } from "drizzle-orm";
+import { and, asc, eq, sql } from "drizzle-orm";
 import {
   agentUsage,
   taskBriefs,
@@ -15,6 +15,31 @@ import type { RoomContext, RoomDb } from "./context.js";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "./errors.js";
 import type { Actor } from "./permissions.js";
 import { requireActiveGroup, requireGroupManager, requireGroupMember } from "./permissions.js";
+
+export interface TaskTokenUsage {
+  native: number;
+  estimated: number;
+  total: number;
+  limit: number | null;
+}
+
+export function taskUsageBreakdown(
+  db: RoomDb,
+  taskId: string,
+  limit: number | null,
+): TaskTokenUsage {
+  const row = db
+    .select({
+      total: sql<number>`coalesce(sum(${agentUsage.totalTokens}), 0)`,
+      estimated: sql<number>`coalesce(sum(CASE WHEN ${agentUsage.estimated} = 1 THEN ${agentUsage.totalTokens} ELSE 0 END), 0)`,
+    })
+    .from(agentUsage)
+    .where(eq(agentUsage.taskId, taskId))
+    .get();
+  const total = Number(row?.total ?? 0);
+  const estimated = Number(row?.estimated ?? 0);
+  return { native: total - estimated, estimated, total, limit };
+}
 
 export function taskUsageTotal(db: RoomDb, taskId: string): number {
   const row = db
@@ -132,6 +157,7 @@ export function addTaskFinding(
     summary: string;
     detail?: string | null;
     uri?: string | null;
+    idempotencyKey?: string | null;
   },
 ): TaskFindingRow {
   const task = ctx.db.select().from(tasks).where(eq(tasks.id, input.taskId)).get();
@@ -149,6 +175,10 @@ export function addTaskFinding(
   }
   const detail = input.detail?.trim() || null;
   const uri = input.uri?.trim() || null;
+  const idempotencyKey = input.idempotencyKey?.trim() || null;
+  if (idempotencyKey !== null && idempotencyKey.length > 200) {
+    throw new ValidationError("idempotencyKey must be at most 200 characters");
+  }
   if (detail !== null && detail.length > 8000) {
     throw new ValidationError("detail must be at most 8000 characters");
   }
@@ -163,9 +193,20 @@ export function addTaskFinding(
     summary,
     detail,
     uri,
+    idempotencyKey,
     createdAt: ctx.now(),
   };
-  ctx.db.insert(taskFindings).values(row).run();
+  const result = ctx.db.insert(taskFindings).values(row).onConflictDoNothing().run();
+  if (result.changes === 0 && idempotencyKey !== null) {
+    const existing = ctx.db
+      .select()
+      .from(taskFindings)
+      .where(
+        and(eq(taskFindings.taskId, input.taskId), eq(taskFindings.idempotencyKey, idempotencyKey)),
+      )
+      .get();
+    if (existing) return existing;
+  }
   return row;
 }
 
@@ -174,7 +215,7 @@ export interface TaskContextView {
   thread: { id: string; title: string; status: string } | null;
   brief: TaskBriefRow | null;
   findings: TaskFindingRow[];
-  tokenUsage: number;
+  tokenUsage: TaskTokenUsage;
   workspace: { id: string; name: string } | null;
 }
 
@@ -205,7 +246,7 @@ export function getTaskContext(
     thread,
     brief,
     findings,
-    tokenUsage: taskUsageTotal(ctx.db, task.id),
+    tokenUsage: taskUsageBreakdown(ctx.db, task.id, task.maxTokens ?? null),
     workspace,
   };
 }

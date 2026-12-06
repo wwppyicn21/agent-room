@@ -13,6 +13,7 @@ import type {
 import {
   ROOM_BACKGROUND_VERSION,
   RoomBridge,
+  renderRoomBackground,
   type DshContextLike,
   type DshSessionEvent,
   type RoomClientLike,
@@ -1844,7 +1845,7 @@ describe("pending reply isolation", () => {
           createdAt: 1,
         },
       ],
-      tokenUsage: 42,
+      tokenUsage: { native: 42, estimated: 0, total: 42, limit: null },
       workspace: { id: "wks_1", name: "release" },
     };
     await harness.bridge.start();
@@ -1856,7 +1857,8 @@ describe("pending reply isolation", () => {
     expect(text).not.toContain("Ship it safely");
     expect(text).toContain("rollback tested");
     expect(text).toContain("https://example.test/rollback");
-    expect(text).toContain('"tokenUsage": 42');
+    expect(text).toContain('"tokenUsage": {');
+    expect(text).toContain('"total": 42');
     expect(harness.injections[0]?.content[0]?.text).toContain("Current task brief");
     expect(harness.injections[0]?.content[0]?.text).toContain("Ship it safely");
     await harness.bridge.stop();
@@ -1870,5 +1872,28 @@ describe("pending reply isolation", () => {
     await harness.deliver(messageEvent({ taskId: "tsk_1" }));
     expect(harness.prompts[0]?.content[0]?.text).toContain("hello room");
     await harness.bridge.stop();
+  });
+});
+
+
+describe("room background budget", () => {
+  it("keeps Room rules when skill instructions are oversized", () => {
+    const text = renderRoomBackground({
+      agentName: "agent",
+      groupTitle: "group",
+      messages: Array.from({ length: 40 }, (_, index) => ({
+        seq: index + 1,
+        id: `msg_${index}`,
+        sender: { id: "user", type: "user" as const, displayName: "owner" },
+        content: "history ".repeat(20),
+        createdAt: "2026-12-06T00:00:00.000Z",
+      })),
+      skills: [{ id: "skl_1", groupId: "grp_1", name: "Runbook", description: "ops", tags: [], version: 1, bundleHash: "h", sizeBytes: 1, updatedAt: 1 }],
+      skillContents: [{ name: "Runbook", version: 1, content: "skill ".repeat(5000) }],
+      omitted: 0,
+    });
+    expect(text.length).toBeLessThanOrEqual(12000);
+    expect(text).toContain("Room rules:");
+    expect(text).toContain("Reply once to the message delivered to you");
   });
 });

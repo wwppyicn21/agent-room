@@ -133,6 +133,26 @@ describe("task brief, findings and budget", () => {
     expect(context.findings).toHaveLength(1);
   });
 
+  it("returns the same finding for a repeated idempotency key", () => {
+    const { room, alpha, task } = setup();
+    const first = addTaskFinding(room.ctx, {
+      taskId: task.id,
+      agentId: alpha,
+      kind: "finding",
+      summary: "Checklist exists",
+      idempotencyKey: "evt_1:1",
+    });
+    const second = addTaskFinding(room.ctx, {
+      taskId: task.id,
+      agentId: alpha,
+      kind: "finding",
+      summary: "Checklist exists",
+      idempotencyKey: "evt_1:1",
+    });
+    expect(second.id).toBe(first.id);
+    expect(room.ctx.db.select().from(taskFindings).all()).toHaveLength(1);
+  });
+
   it("delivers thread messages while the task cap is null or usage is below it", () => {
     const { room, owner, group, task } = setup();
     const source = postMessage(room.ctx, {
@@ -209,6 +229,11 @@ describe("task brief, findings and budget", () => {
       })
       .run();
     expect(taskUsageTotal(room.ctx.db, task.id)).toBe(12);
+    const context = getTaskContext(room.ctx, {
+      taskId: task.id,
+      viewer: { type: "agent", id: alpha },
+    });
+    expect(context.tokenUsage).toEqual({ native: 0, estimated: 12, total: 12, limit: 10 });
     const before = room.ctx.db.select().from(agentDeliveries).all().length;
     postMessage(room.ctx, {
       groupId: group,

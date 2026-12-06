@@ -1,3 +1,5 @@
+import { eq } from "drizzle-orm";
+import { skillVersions } from "@room/database";
 import { describe, expect, it } from "vitest";
 import {
   addSkillFile,
@@ -143,6 +145,21 @@ describe("skill registry (P2)", () => {
       version: 1,
     });
     expect(stillV1.instructions).toBe("instructions v1");
+
+    ctx.db
+      .update(skillVersions)
+      .set({ metadataKnown: 0, name: "", tags: "[]" })
+      .where(eq(skillVersions.id, (ctx.db.select().from(skillVersions).get() as { id: string }).id))
+      .run();
+    const legacy = getAgentSkill(ctx, { agentId, skillId: skill.id });
+    expect(legacy.skill.metadataKnown).toBe(false);
+    expect(legacy.skill.name).toBe("");
+    expect(legacy.skill.tags).toEqual([]);
+    ctx.db
+      .update(skillVersions)
+      .set({ metadataKnown: 1, name: "V1", tags: JSON.stringify(["alpha"]) })
+      .where(eq(skillVersions.id, (ctx.db.select().from(skillVersions).get() as { id: string }).id))
+      .run();
     expect(stillV1.files).toEqual([]);
     expect(listAgentSkills(ctx, { agentId, q: "V2 draft" })).toEqual([]);
 

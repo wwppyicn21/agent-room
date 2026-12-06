@@ -903,8 +903,12 @@ export const taskFindings = sqliteTable(
     summary: text("summary").notNull(),
     detail: text("detail"),
     uri: text("uri"),
+    idempotencyKey: text("idempotency_key"),
     createdAt: integer("created_at").notNull(),
   },
-  (table) => [index("task_findings_task_idx").on(table.taskId, table.createdAt, table.id)],
+  (table) => [
+    index("task_findings_task_idx").on(table.taskId, table.createdAt, table.id),
+    uniqueIndex("task_findings_idem_uq").on(table.taskId, table.idempotencyKey),
+  ],
 );
 export type TaskFindingRow = typeof taskFindings.$inferSelect;

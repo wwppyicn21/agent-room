@@ -55,6 +55,7 @@ export interface SkillVersionView {
 export interface AgentSkillView {
   id: string;
   groupId: string;
+  metadataKnown: boolean;
   name: string;
   description: string;
   tags: string[];
@@ -528,6 +529,7 @@ function versionFiles(row: { bundleJson: string }): {
 function toAgentSkill(
   row: SkillRow,
   version: {
+    metadataKnown: boolean;
     name: string;
     tags: string;
     description: string;
@@ -539,9 +541,10 @@ function toAgentSkill(
   return {
     id: row.id,
     groupId: row.groupId,
-    name: version.name || row.name,
+    metadataKnown: version.metadataKnown,
+    name: version.metadataKnown ? version.name || row.name : "",
     description: version.description,
-    tags: splitTags(version.tags || row.tags),
+    tags: version.metadataKnown ? splitTags(version.tags || row.tags) : [],
     version: row.currentVersion,
     bundleHash: version.bundleHash,
     sizeBytes: version.sizeBytes,
@@ -875,7 +878,7 @@ export function listAgentSkills(
       .where(and(eq(skillVersions.skillId, row.id), eq(skillVersions.version, row.currentVersion)))
       .get();
     if (!version) continue;
-    const view = toAgentSkill(row, version);
+    const view = toAgentSkill(row, { ...version, metadataKnown: version.metadataKnown === 1 });
     if (
       q &&
       ![view.name, view.description, view.tags.join(" ")].some((value) =>
@@ -917,7 +920,7 @@ export function getAgentSkill(
     sizeBytes,
   }));
   return {
-    skill: toAgentSkill(row, version),
+    skill: toAgentSkill(row, { ...version, metadataKnown: version.metadataKnown === 1 }),
     instructions: version.content,
     files,
     untrusted: true,
