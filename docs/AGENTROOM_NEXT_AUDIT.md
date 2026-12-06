@@ -1,6 +1,7 @@
 # AgentRoom 下一阶段代码审计（P0）
 
-> 状态：P0 审计完成，仅文档改动，未修改业务代码。
+> 状态：P0 审计历史快照（2026-12-03）；当前整改结果见 `docs/AGENTROOM_DSH_REMEDIATION_2026-12-06.md`。
+> 当时状态：P0 审计完成，仅文档改动，未修改业务代码。
 > 基线 HEAD：`4005b2d`（`docs: record live acceptance evidence for low-overhead room context`）
 > 审计日期：2026-12-03
 > 依据：`AgentRoom_B8E48098E6B5BCE591AEE592_DSH.md`（下称“计划”）

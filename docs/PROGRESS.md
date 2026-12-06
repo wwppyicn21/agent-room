@@ -6,7 +6,7 @@
 |---|---|
 | M0–M5 | 完成；M5 于 2026-11-25 验收（215 tests） |
 | M6 DSH Plugin | 协议与真实 Room → DSH Session → 回复链路通过；默认工作区改为按 DSH workspace id 选择；**卸载/更新实机验收未关闭** |
-| M7 Codex Plugin | 未开始（用户交由 ChatGPT 开发）；服务端 Agent Room Tools HTTP 已就绪 |
+| M7 Codex Plugin | 仅有实验骨架（`adapters/codex`，3 个状态测试 + UI 构建）；真实 App Server 未验证，未验收 |
 | M8 React Web Client | 完成；登录、群组/群聊、实时消息与 presence、Thread、Task/Approval、成员/角色、Agent/Key、用户、设置、Delivery 诊断、事件历史、Skill Center；生产形态统一为 Server 同源托管 |
 | M9 Deployment | 本地交付完成（静态 Web、备份/恢复、release 切换）；目标机 systemd/Tunnel/Access/真实备份恢复待验收 |
 | Windows 接管基线 | 完成（2026-11-30）：pnpm 12 工作流、E:→H: 盘符迁移、同源单进程、插件工作区下拉、群聊重复创建修复 |
@@ -16,7 +16,7 @@
 服务端前置提交：`9dae94e`（浏览器实时 WebSocket）、`783ead7`（Agent HTTP Room Tools）、
 `1432b42`（Delivery 诊断 + Agent Presence）、`8b30fed`（用户管理端点）。
 
-已知缺口：M6 卸载/更新实机项；M7 未开始；M9 目标机验收；M4 skip 诊断事件；
+已知缺口：M6 卸载/更新实机项；M7 Codex 真实 App Server 未验证；M9 目标机验收；M4 skip 诊断事件；
 `request_task` 属 M7 Room Tools；审批过期扫描为单进程定时器；realtime ticket/presence 与连接限制为单进程实现；
 回复链进一步收敛只有方案。
 
@@ -1342,4 +1342,4 @@ M6 卸载/更新验收、M7、M9。
 - P6：背景版本升至 3，Persona + Skill 目录 + TaskBrief 统一注入。
 - P7：能力等级 UI、Skill 预览/版本/文件、Codex 能力等级说明。
 
-验证：Server 57 files / 383 tests、Plugin 7 files / 81 tests、SDK 27、E2E 15；lint/typecheck/format/build 通过。改动未提交，等待授权。
+验证：Server 57 files / 383 tests、Plugin 7 files / 81 tests、SDK 27、E2E 15；lint/typecheck/format/build 通过。提交 `5931a7d`，CI run `47645856511` success；文档回填提交 `2d78623`。
