@@ -105,6 +105,8 @@ export function AgentsView({
         current.map((item) => (item.id === result.agent.id ? result.agent : item)),
       );
       setSelected(result.agent);
+      setPersona(result.agent.persona);
+      await loadVersions(result.agent.id);
     } catch (err) {
       onError(err);
     } finally {
@@ -348,7 +350,13 @@ export function AgentsView({
               </Button>
             )}
             <div className="stack">
-              {versions.length === 0 && <Empty>暂无 Persona 版本</Empty>}
+              {versions.length === 0 && (
+                <Empty>
+                  {selected?.persona
+                    ? "初始版本未记录（该 Persona 设置于版本功能上线前）；下次保存会生成 v1。"
+                    : "暂无 Persona 版本"}
+                </Empty>
+              )}
               {versions.slice(0, 5).map((version) => (
                 <div key={version.id} className="list-row">
                   <div>

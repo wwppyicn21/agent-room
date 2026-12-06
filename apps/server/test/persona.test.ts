@@ -30,6 +30,10 @@ describe("agent persona", () => {
       actorUserId: admin,
     });
     expect(agent.persona).toBe("Keeps deploys boring.");
+    expect(agent.personaVersion).toBe(1);
+    const versions = listPersonaVersions(room.ctx, { agentId: agent.id, actorUserId: admin });
+    expect(versions).toHaveLength(1);
+    expect(versions[0]?.content).toBe("Keeps deploys boring.");
   });
 
   it("lets only system owners and admins change a persona", () => {

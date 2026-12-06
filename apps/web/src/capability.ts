@@ -31,7 +31,11 @@ export function adapterCapability(raw: string | undefined): AdapterCapabilityVie
   const modes = Array.isArray(parsed.deliveryModes) ? parsed.deliveryModes : [];
   const native = modes.includes("native_push");
   const fullNative =
-    native && parsed.attachExistingSession && parsed.readHistory && parsed.streamEvents;
+    native &&
+    parsed.attachExistingSession &&
+    parsed.sendMessage &&
+    parsed.readHistory &&
+    parsed.streamEvents;
   const level: AdapterLevel = fullNative
     ? "A"
     : native

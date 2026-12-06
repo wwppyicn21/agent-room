@@ -1853,10 +1853,10 @@ describe("pending reply isolation", () => {
     const text = harness.prompts[0]?.content[0]?.text ?? "";
     expect(harness.client.taskContextCalls).toEqual(["tsk_1"]);
     expect(text).toContain("Task context");
-    expect(text).toContain("Ship it safely");
+    expect(text).not.toContain("Ship it safely");
     expect(text).toContain("rollback tested");
     expect(text).toContain("https://example.test/rollback");
-    expect(text).toContain("Token usage so far: 42");
+    expect(text).toContain('"tokenUsage": 42');
     expect(harness.injections[0]?.content[0]?.text).toContain("Current task brief");
     expect(harness.injections[0]?.content[0]?.text).toContain("Ship it safely");
     await harness.bridge.stop();

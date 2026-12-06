@@ -104,6 +104,32 @@ export interface Task {
   updatedAt: number;
 }
 
+export interface TaskBrief {
+  goal: string;
+  context: string;
+  acceptance: string;
+  constraints: string;
+  updatedAt: number;
+}
+
+export interface TaskFinding {
+  id: string;
+  taskId: string;
+  agentId: string;
+  kind: "finding" | "artifact" | string;
+  summary: string;
+  detail: string | null;
+  uri: string | null;
+  createdAt: number;
+}
+
+export interface TaskContext {
+  task: Task;
+  brief: TaskBrief | null;
+  findings: TaskFinding[];
+  tokenUsage: { native: number; estimated: number; total: number; limit: number | null };
+}
+
 export interface ThreadDetail {
   thread: Thread;
   sourceMessage: Message | null;
@@ -266,6 +292,7 @@ export interface Workspace {
 }
 
 export interface SkillVersion {
+  metadataKnown: boolean;
   id: string;
   skillId: string;
   version: number;
@@ -439,6 +466,10 @@ export class ApiClient {
 
   patch<T>(path: string, body: unknown): Promise<T> {
     return this.request<T>(path, { method: "PATCH", body: JSON.stringify(body) });
+  }
+
+  put<T>(path: string, body: unknown): Promise<T> {
+    return this.request<T>(path, { method: "PUT", body: JSON.stringify(body) });
   }
 
   delete<T>(path: string, body?: unknown): Promise<T> {
@@ -620,6 +651,25 @@ export class ApiClient {
 
   getTask(taskId: string): Promise<{ task: Task }> {
     return this.get(`/api/v1/tasks/${taskId}`);
+  }
+
+  getTaskBrief(taskId: string): Promise<{ brief: TaskBrief | null }> {
+    return this.get(`/api/v1/tasks/${taskId}/brief`);
+  }
+
+  upsertTaskBrief(
+    taskId: string,
+    body: { goal: string; context: string; acceptance: string; constraints: string },
+  ): Promise<{ brief: TaskBrief }> {
+    return this.put(`/api/v1/tasks/${taskId}/brief`, body);
+  }
+
+  listTaskFindings(taskId: string): Promise<{ findings: TaskFinding[] }> {
+    return this.get(`/api/v1/tasks/${taskId}/findings`);
+  }
+
+  getTaskContext(taskId: string): Promise<{ context: TaskContext }> {
+    return this.get(`/api/v1/tasks/${taskId}/context`);
   }
 
   assignTask(taskId: string, agentId: string): Promise<{ task: Task }> {

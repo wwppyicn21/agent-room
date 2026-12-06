@@ -427,6 +427,7 @@ export const skillVersions = sqliteTable(
     version: integer("version").notNull(),
     name: text("name").notNull().default(""),
     tags: text("tags").notNull().default("[]"),
+    metadataKnown: integer("metadata_known").notNull().default(0),
     description: text("description").notNull().default(""),
     content: text("content").notNull().default(""),
     bundleJson: text("bundle_json").notNull().default("[]"),

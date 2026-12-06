@@ -1,5 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ApiClient, type Approval, type Group, type GroupAgent, type Task } from "../api";
+import {
+  ApiClient,
+  type Approval,
+  type Group,
+  type GroupAgent,
+  type Task,
+  type TaskBrief,
+  type TaskFinding,
+  type TaskContext,
+} from "../api";
 import { Badge, Button, Card, Empty, ErrorBanner, Field, Select, TextArea, TextInput } from "../ui";
 import { formatTime, shortId, statusLabel } from "../format";
 
@@ -33,6 +42,15 @@ export function TasksView({
   const [description, setDescription] = useState("");
   const [assignedAgentId, setAssignedAgentId] = useState("");
   const [busy, setBusy] = useState(false);
+  const [brief, setBrief] = useState<TaskBrief | null>(null);
+  const [findings, setFindings] = useState<TaskFinding[]>([]);
+  const [context, setContext] = useState<TaskContext | null>(null);
+  const [draftBrief, setDraftBrief] = useState({
+    goal: "",
+    context: "",
+    acceptance: "",
+    constraints: "",
+  });
   const groupIdRef = useRef(group.id);
   groupIdRef.current = group.id;
 
@@ -52,6 +70,53 @@ export function TasksView({
       setTasksError(err instanceof Error ? err.message : String(err));
     }
   }, [api, group.id]);
+
+  useEffect(() => {
+    if (!selected) {
+      setBrief(null);
+      setFindings([]);
+      setContext(null);
+      return;
+    }
+    let cancelled = false;
+    void Promise.all([
+      api.getTaskBrief(selected.id),
+      api.listTaskFindings(selected.id),
+      api.getTaskContext(selected.id),
+    ])
+      .then(([briefResult, findingResult, contextResult]) => {
+        if (cancelled) return;
+        setBrief(briefResult.brief);
+        setDraftBrief({
+          goal: briefResult.brief?.goal ?? "",
+          context: briefResult.brief?.context ?? "",
+          acceptance: briefResult.brief?.acceptance ?? "",
+          constraints: briefResult.brief?.constraints ?? "",
+        });
+        setFindings(findingResult.findings);
+        setContext(contextResult.context);
+      })
+      .catch((error) => {
+        if (!cancelled) onError(error);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [api, selected, onError]);
+
+  async function saveBrief() {
+    if (!selected) return;
+    setBusy(true);
+    try {
+      const result = await api.upsertTaskBrief(selected.id, draftBrief);
+      setBrief(result.brief);
+      notify("任务简报已保存");
+    } catch (error) {
+      onError(error);
+    } finally {
+      setBusy(false);
+    }
+  }
 
   const loadAgents = useCallback(async () => {
     const groupId = group.id;
@@ -261,6 +326,81 @@ export function TasksView({
               {selected.description && <p>{selected.description}</p>}
               {selected.summary && <div className="quote-block">{selected.summary}</div>}
               {selected.error && <div className="error-banner">{selected.error}</div>}
+              <h4>任务简报</h4>
+              {group.memberRole === "owner" || group.memberRole === "admin" ? (
+                <>
+                  <Field label="目标">
+                    <TextArea
+                      value={draftBrief.goal}
+                      onChange={(event) =>
+                        setDraftBrief({ ...draftBrief, goal: event.target.value })
+                      }
+                    />
+                  </Field>
+                  <Field label="上下文">
+                    <TextArea
+                      value={draftBrief.context}
+                      onChange={(event) =>
+                        setDraftBrief({ ...draftBrief, context: event.target.value })
+                      }
+                    />
+                  </Field>
+                  <Field label="验收标准">
+                    <TextArea
+                      value={draftBrief.acceptance}
+                      onChange={(event) =>
+                        setDraftBrief({ ...draftBrief, acceptance: event.target.value })
+                      }
+                    />
+                  </Field>
+                  <Field label="约束">
+                    <TextArea
+                      value={draftBrief.constraints}
+                      onChange={(event) =>
+                        setDraftBrief({ ...draftBrief, constraints: event.target.value })
+                      }
+                    />
+                  </Field>
+                  <Button disabled={busy} onClick={() => void saveBrief()}>
+                    保存简报
+                  </Button>
+                </>
+              ) : brief ? (
+                <div className="quote-block">
+                  {[brief.goal, brief.context, brief.acceptance, brief.constraints]
+                    .filter(Boolean)
+                    .join("\n")}
+                </div>
+              ) : (
+                <Empty>尚未填写任务简报。</Empty>
+              )}
+              <h4>Findings / Artifacts</h4>
+              {findings.length === 0 ? (
+                <Empty>Agent 尚未提交发现。</Empty>
+              ) : (
+                findings.map((finding) => (
+                  <div key={finding.id} className="list-row">
+                    <div>
+                      <div>
+                        <Badge tone="muted">{finding.kind}</Badge> {finding.summary}
+                      </div>
+                      {finding.detail && <div className="muted small">{finding.detail}</div>}
+                      {finding.uri && <div className="mono small">{finding.uri}</div>}
+                    </div>
+                    <span className="muted small">{formatTime(finding.createdAt)}</span>
+                  </div>
+                ))
+              )}
+              {context && (
+                <div className="muted small">
+                  Token：native {context.tokenUsage.native} / estimated{" "}
+                  {context.tokenUsage.estimated}
+                  {" / "}total {context.tokenUsage.total}
+                  {context.tokenUsage.limit === null
+                    ? "（未设预算）"
+                    : ` / 预算 ${context.tokenUsage.limit}`}
+                </div>
+              )}
               <div className="row tight">
                 {selected.status === "queued" && (
                   <Select

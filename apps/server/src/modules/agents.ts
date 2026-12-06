@@ -50,6 +50,7 @@ export function registerAgent(
     : EMPTY_ADAPTER_CAPABILITIES;
   const persona = normalizePersona(input.persona ?? "");
   const now = ctx.now();
+  const personaVersion = persona ? 1 : 0;
   const id = newId("agt");
   return ctx.db.transaction((transaction) => {
     const db = transaction as unknown as RoomDb;
@@ -63,11 +64,25 @@ export function registerAgent(
         capabilities: JSON.stringify(capabilities),
         adapterCapabilities: JSON.stringify(adapterCapabilities),
         persona,
+        personaVersion,
         status: "offline",
         createdAt: now,
         updatedAt: now,
       })
       .run();
+    if (persona) {
+      db.insert(personaVersions)
+        .values({
+          id: newId("pvs"),
+          agentId: id,
+          version: 1,
+          content: persona,
+          note: "initial",
+          createdByUserId: input.actorUserId,
+          createdAt: now,
+        })
+        .run();
+    }
     appendEvent(db, {
       type: "agent.registered",
       actor: { type: "user", id: input.actorUserId },
@@ -495,6 +510,7 @@ export function registerAgentWithKey(
     ? adapterCapabilitiesSchema.parse(input.adapterCapabilities)
     : EMPTY_ADAPTER_CAPABILITIES;
   const persona = normalizePersona(input.persona ?? "");
+  const personaVersion = persona ? 1 : 0;
   const normalized = normalizeEd25519PublicKey(input.publicKey);
   const now = ctx.now();
   const agentId = newId("agt");
@@ -512,11 +528,25 @@ export function registerAgentWithKey(
           capabilities: JSON.stringify(capabilities),
           adapterCapabilities: JSON.stringify(adapterCapabilities),
           persona,
+          personaVersion,
           status: "offline",
           createdAt: now,
           updatedAt: now,
         })
         .run();
+      if (persona) {
+        db.insert(personaVersions)
+          .values({
+            id: newId("pvs"),
+            agentId,
+            version: 1,
+            content: persona,
+            note: "initial",
+            createdByUserId: input.actorUserId,
+            createdAt: now,
+          })
+          .run();
+      }
       db.insert(agentKeys)
         .values({
           id: keyId,

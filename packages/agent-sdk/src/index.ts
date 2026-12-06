@@ -269,6 +269,16 @@ function defaultWebSocket(): new (url: string) => WebSocketLike {
  * Ed25519 challenge/response, keeps the WSS connection alive, acknowledges
  * deliveries and exposes a `sendMessage` helper.
  */
+export class AgentApiError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
+    this.name = "AgentApiError";
+  }
+}
+
 export class AgentClient {
   private readonly options: Required<
     Pick<AgentClientOptions, "baseUrl" | "privateKey" | "publicKey">
@@ -394,7 +404,10 @@ export class AgentClient {
       } catch {
         detail = "";
       }
-      throw new Error(`request failed (${response.status})${detail ? `: ${detail}` : ""}`);
+      throw new AgentApiError(
+        `request failed (${response.status})${detail ? `: ${detail}` : ""}`,
+        response.status,
+      );
     }
     if (response.status === 204) return {};
     return (await response.json()) as Record<string, unknown>;

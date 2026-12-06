@@ -190,7 +190,10 @@ export function SkillsView({
       <div className="page-head">
         <div>
           <h2>{skills.length} skills</h2>
-          <p className="muted">可复用的工作区指令；当前只记录分配关系，不自动注入任务。</p>
+          <p className="muted">
+            可复用的工作区指令；已发布并分配给 Agent 的 Skill
+            会作为不可信背景注入，不会自动执行任务。
+          </p>
         </div>
         {canManage && (
           <Button variant="primary" onClick={() => setCreating((value) => !value)}>
@@ -388,7 +391,7 @@ export function SkillsView({
             <div key={version.id} className="list-row">
               <div>
                 <div>
-                  v{version.version} · {version.name}
+                  v{version.version} · {version.metadataKnown ? version.name : "元数据未记录"}
                 </div>
                 <div className="muted small">
                   {formatTime(version.createdAt)} · {version.sizeBytes} bytes

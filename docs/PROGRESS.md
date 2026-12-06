@@ -1,5 +1,14 @@
 # 实施记录
 
+## 第二轮代码审查整改（2026-12-06）
+
+- DSH 插件：Finding/Artifact 通过回复指令写入 Task API；已发布 Skill 的完整指令随一次性背景注入（仍标 untrusted）；`readTaskContext` 对 401/403/404 fail-closed。
+- Skill 版本：新增 `metadata_known` 与迁移 `0021_skill_version_metadata.sql`，历史版本不再伪造当前 name/tags；新发布版本完整保存。
+- Persona：注册时非空 persona 生成 v1 基线；旧数据无版本时 UI 明确显示“初始版本未记录”。
+- 权限/边界：Web Adapter A 级要求 `sendMessage`；Prompt 动态数据统一 JSON/fence 转义；用户 HTTP 消息保持 20k 上限。
+- Web：Task Detail 支持 Brief 编辑、Findings/Artifacts、Token Usage；Persona 保存后刷新版本；Skill 文案与背景注入一致；首次 Task 消息不再重复注入 Brief。
+- 验证：58 files / 384 tests、Plugin 81、E2E 15；lint/typecheck/format/build 全过。
+
 ## 当前进度总览（2026-11-30）
 
 | 里程碑 | 状态 |
@@ -11,7 +20,7 @@
 | M9 Deployment | 本地交付完成（静态 Web、备份/恢复、release 切换）；目标机 systemd/Tunnel/Access/真实备份恢复待验收 |
 | Windows 接管基线 | 完成（2026-11-30）：pnpm 12 工作流、E:→H: 盘符迁移、同源单进程、插件工作区下拉、群聊重复创建修复 |
 
-验证基线：**57 files / 383 tests**；`pnpm e2e` 15 passed；`lint` / `typecheck` / `format:check` / `build` 全部通过。Windows 全量单测有 1 例 realtime presence 时序抖动（`apps/server/test/realtime.test.ts`），单跑通过；以 Linux CI 结果为准。
+验证基线：**58 files / 384 tests**；`pnpm e2e` 15 passed；`lint` / `typecheck` / `format:check` / `build` 全部通过。Windows 全量单测有 1 例 realtime presence 时序抖动（`apps/server/test/realtime.test.ts`），单跑通过；以 Linux CI 结果为准。
 
 服务端前置提交：`9dae94e`（浏览器实时 WebSocket）、`783ead7`（Agent HTTP Room Tools）、
 `1432b42`（Delivery 诊断 + Agent Presence）、`8b30fed`（用户管理端点）。

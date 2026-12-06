@@ -42,6 +42,7 @@ export interface SkillFileView {
 }
 
 export interface SkillVersionView {
+  metadataKnown: boolean;
   version: number;
   description: string;
   content: string;
@@ -607,6 +608,7 @@ export function publishSkill(
         version,
         name: row.name,
         tags: row.tags,
+        metadataKnown: 1,
         description: row.description,
         content: row.content,
         bundleJson: JSON.stringify(bundle),
@@ -653,6 +655,7 @@ export function publishSkill(
       files: bundle.map(({ path, mimeType, sizeBytes }) => ({ path, mimeType, sizeBytes })),
       bundleHash: hash,
       sizeBytes: totalBytes,
+      metadataKnown: true,
       createdAt: now,
     },
   };
@@ -695,7 +698,7 @@ export function deprecateSkill(
 export function listSkillVersions(
   ctx: RoomContext,
   input: { skillId: string; viewerUserId: string },
-): Omit<SkillVersionRow, "bundleJson">[] {
+): (Omit<SkillVersionRow, "bundleJson" | "metadataKnown"> & { metadataKnown: boolean })[] {
   const row = getSkillRow(ctx, input.skillId);
   requireGroupMember(ctx.db, row.groupId, { type: "user", id: input.viewerUserId });
   return ctx.db
@@ -705,6 +708,7 @@ export function listSkillVersions(
       version: skillVersions.version,
       name: skillVersions.name,
       tags: skillVersions.tags,
+      metadataKnown: skillVersions.metadataKnown,
       description: skillVersions.description,
       content: skillVersions.content,
       bundleHash: skillVersions.bundleHash,
@@ -715,7 +719,8 @@ export function listSkillVersions(
     .from(skillVersions)
     .where(eq(skillVersions.skillId, row.id))
     .orderBy(desc(skillVersions.version))
-    .all();
+    .all()
+    .map((version) => ({ ...version, metadataKnown: version.metadataKnown === 1 }));
 }
 
 export function addSkillFile(

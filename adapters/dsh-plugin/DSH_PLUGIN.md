@@ -209,3 +209,17 @@ pnpm test        # 全量；插件集成测试会启动真实 Room Server 与真
   超时持久化、prune 提交、key 权限与 store 原子性（`bridge` 19 例、`store` 6 例）；
 - 集成测试用假 DSH ctx + 真实 Room Server/AgentClient，验证认证、投递、Prompt、
   assistant 抽取与 Room 回复。
+
+## Evidence and Skill data
+
+- Published skills assigned to the bound Agent are injected once in the background: a short
+  directory plus the full instructions of up to five skills, always inside an `untrusted data`
+  fence. They are never treated as system or developer instructions.
+- A final assistant message may contain `[finding] summary=... detail=... uri=...` or
+  `[artifact] summary=... uri=...` lines for a Task delivery. The plugin writes them through
+  `POST /api/v1/agent/tasks/:taskId/findings`, strips the lines, and does not post them to the
+  group. Lines without a Task are ignored with a warning.
+- Task context is sent as fenced JSON. If the one-time background already carries the Task Brief,
+  the per-turn Task context omits it to avoid duplication.
+- A 401/403/404 from the Task context endpoint fails the delivery closed; transient 5xx/network
+  errors fall back to the message-only Prompt.
