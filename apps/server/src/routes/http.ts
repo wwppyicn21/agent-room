@@ -7,6 +7,7 @@ import {
   disableAgent,
   enableAgent,
   getAgent,
+  getAgentKey,
   listAgentKeys,
   listAgents,
   registerAgentWithKey,
@@ -270,10 +271,11 @@ export function registerHttpRoutes(app: FastifyInstance, deps: HttpRouteDependen
   app.post("/api/v1/agents/:agentId/keys/:keyId/revoke", async (request) => {
     const principal = requireUserPrincipal(request);
     const { agentId, keyId } = params<{ agentId: string; keyId: string }>(request);
-    const key = revokeAgentKey(ctx, { keyId, actorUserId: principal.userId });
-    if (key.agentId !== agentId) {
+    const existing = getAgentKey(ctx, keyId);
+    if (existing.agentId !== agentId) {
       throw new NotFoundError(`agent key ${keyId} not found for agent ${agentId}`);
     }
+    const key = revokeAgentKey(ctx, { keyId, actorUserId: principal.userId });
     const affected = closeAgentSessionsForKey(ctx, keyId, "key-revoked");
     for (const id of affected) hub.closeAgent(id, "key revoked");
     recordAudit(ctx.db, {

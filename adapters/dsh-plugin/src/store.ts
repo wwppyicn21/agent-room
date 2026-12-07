@@ -109,6 +109,8 @@ export class DeliveryStore {
     return this.filePath;
   }
 
+  lastLoadWarning: string | null = null;
+
   async load(): Promise<void> {
     await this.removeStaleTempFiles();
     try {
@@ -145,7 +147,20 @@ export class DeliveryStore {
         }
       }
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+        this.loaded = true;
+        return;
+      }
+      const message = error instanceof Error ? error.message : String(error);
+      const corrupt =
+        error instanceof SyntaxError || /unsupported|invalid/.test(message);
+      if (!corrupt) throw error;
+      const quarantine = `${this.filePath}.corrupt-${Date.now()}`;
+      await rename(this.filePath, quarantine).catch(() => {});
+      this.deliveries.clear();
+      this.turns.clear();
+      this.mappings.clear();
+      this.lastLoadWarning = `delivery store was invalid and moved to ${quarantine}: ${message}`;
     }
     this.loaded = true;
   }

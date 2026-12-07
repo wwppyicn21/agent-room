@@ -15,7 +15,10 @@ import { appendEvent, enqueueDelivery, markDeliveryDelivered } from "../src/modu
 import { createTestRoom, seedGroup, seedUser, type TestRoom } from "./helpers.js";
 
 interface TestSocket {
-  addEventListener(type: "message", listener: (event: { data: unknown }) => void): void;
+  addEventListener(
+    type: "message" | "close",
+    listener: (event: { data?: unknown; code?: number }) => void,
+  ): void;
   send(data: string): void;
   close(): void;
 }
@@ -24,9 +27,15 @@ class Frames {
   private readonly socket: TestSocket;
   private readonly queue: Record<string, unknown>[] = [];
   private readonly waiters: ((frame: Record<string, unknown>) => void)[] = [];
+  private closeCode: number | null = null;
+  private readonly closeWaiters: ((code: number) => void)[] = [];
 
   constructor(socket: TestSocket) {
     this.socket = socket;
+    socket.addEventListener("close", (event) => {
+      this.closeCode = event.code ?? 1006;
+      for (const waiter of this.closeWaiters.splice(0)) waiter(this.closeCode);
+    });
     socket.addEventListener("message", (event) => {
       const frame = JSON.parse(String(event.data)) as Record<string, unknown>;
       const waiter = this.waiters.shift();
@@ -49,6 +58,11 @@ class Frames {
 
   send(frame: Record<string, unknown>): void {
     this.socket.send(JSON.stringify(frame));
+  }
+
+  closed(): Promise<number> {
+    if (this.closeCode !== null) return Promise.resolve(this.closeCode);
+    return new Promise((resolve) => this.closeWaiters.push(resolve));
   }
 
   close(): void {
@@ -1005,8 +1019,6 @@ describe("M5 review fix 4 control command delivery", () => {
     const socket = await openSocket(app, String(connected.body.sessionToken));
     await socket.nextOf("hello");
     socket.send({ type: "ping", padding: "x".repeat(300 * 1024) });
-    const error = await socket.nextOf("error");
-    expect(error.code).toBe("frame_too_large");
-    socket.close();
+    expect(await socket.closed()).toBe(1009);
   });
 });

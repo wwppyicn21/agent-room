@@ -4,9 +4,29 @@ import {
   generateKeyPairSync,
   type KeyObject,
 } from "node:crypto";
+import { execFile } from "node:child_process";
 import { chmod, mkdir, readFile, stat, writeFile } from "node:fs/promises";
+import { userInfo } from "node:os";
+import { promisify } from "node:util";
 import { dirname } from "node:path";
 import { publicKeyFingerprint } from "@room/agent-sdk";
+
+const execFileAsync = promisify(execFile);
+
+/**
+ * Windows mode bits are synthetic; use ACL inheritance removal instead so the
+ * private key is readable only by the current account.
+ */
+async function restrictWindowsAcl(keyPath: string): Promise<void> {
+  if (process.platform !== "win32") return;
+  const user = userInfo().username;
+  await execFileAsync("icacls", [
+    keyPath,
+    "/inheritance:r",
+    "/grant:r",
+    `${user}:F`,
+  ]);
+}
 
 export interface AgentKeyPair {
   privateKey: KeyObject;
@@ -55,5 +75,11 @@ export async function ensureAgentKey(keyPath: string): Promise<AgentKeyPair> {
   const pem = privateKey.export({ type: "pkcs8", format: "pem" }).toString();
   await writeFile(keyPath, pem, { mode: 0o600 });
   await chmod(keyPath, 0o600);
+  await restrictWindowsAcl(keyPath);
   return loadAgentKey(keyPath);
+}
+
+/** Canonical SPKI PEM for the local identity (shown read-only in the UI). */
+export function publicKeyPem(pair: AgentKeyPair): string {
+  return pair.publicKey.export({ type: "spki", format: "pem" }).toString();
 }

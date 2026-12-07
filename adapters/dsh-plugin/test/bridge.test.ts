@@ -359,9 +359,11 @@ function senderContext(overrides: { messageSeq?: number | null } = {}) {
 }
 
 function startTurn(harness: Harness, sessionId: string, eventId: string, turnNumber = 1): void {
+  harness.emit(sessionId, { type: "turn/start", seq: turnNumber * 10, data: { turn: turnNumber } });
   harness.emit(sessionId, {
     type: "user/message",
-    data: { turn: turnNumber, source: { rpcId: `room-${eventId}` } },
+    seq: turnNumber * 10 + 1,
+    data: { source: { rpcId: `room-${eventId}` } },
   });
 }
 
@@ -1034,7 +1036,9 @@ describe("config, keys and delivery store", () => {
     expect(reloaded.get("evd_2")?.error).toBe("no mapping");
     expect(JSON.parse(readFileSync(path, "utf8")).version).toBe(4);
     writeFileSync(path, "{bad json");
-    await expect(new DeliveryStore(path).load()).rejects.toThrow();
+    const corrupt = new DeliveryStore(path);
+    await expect(corrupt.load()).resolves.toBeUndefined();
+    expect(corrupt.lastLoadWarning).toContain("moved to");
   });
 });
 
@@ -1065,7 +1069,8 @@ describe("DSH plugin turn recovery", () => {
     const harness = makeHarness([{ groupId: "grp_a", sessionId: "ses_a" }], {
       readSession: async () => ({
         events: [
-          { type: "user/message", data: { turn: 3, source: { rpcId: "room-evd_recover" } } },
+          { type: "turn/start", data: { turn: 3 } },
+          { type: "user/message", data: { source: { rpcId: "room-evd_recover" } } },
           {
             type: "assistant/message",
             data: { turn: 3, message: { content: [{ type: "text", text: "recovered answer" }] } },
@@ -1087,7 +1092,8 @@ describe("DSH plugin turn recovery", () => {
     const harness = makeHarness([{ groupId: "grp_a", sessionId: "ses_a" }], {
       readSession: async () => ({
         events: [
-          { type: "user/message", data: { turn: 4, source: { rpcId: "room-evd_recover" } } },
+          { type: "turn/start", data: { turn: 4 } },
+          { type: "user/message", data: { source: { rpcId: "room-evd_recover" } } },
         ],
       }),
     });
@@ -1653,7 +1659,10 @@ describe("delivery state protection after a crash", () => {
   it("re-attaches a prompting turn that is present in the session log", async () => {
     const harness = makeHarness([{ groupId: "grp_a", sessionId: "ses_a" }], {
       readSession: async () => ({
-        events: [{ type: "user/message", data: { turn: 1, source: { rpcId: "room-evd_1" } } }],
+        events: [
+          { type: "turn/start", data: { turn: 1 } },
+          { type: "user/message", data: { source: { rpcId: "room-evd_1" } } },
+        ],
       }),
     });
     await seed(harness.temp, { state: "prompting" });

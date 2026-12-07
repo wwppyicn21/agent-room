@@ -554,6 +554,7 @@ export function deleteGroup(
   input: { groupId: string; actorUserId: string },
 ): void {
   requireGroupManager(ctx.db, input.groupId, { type: "user", id: input.actorUserId });
+  requireWriteUser(ctx.db, input.actorUserId);
   const now = ctx.now();
   ctx.db.transaction(() => {
     const result = ctx.db.delete(groups).where(eq(groups.id, input.groupId)).run();

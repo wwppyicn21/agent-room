@@ -20,7 +20,7 @@ import {
   defaultDataDir,
   resolvePluginConfig,
 } from "./config.js";
-import { ensureAgentKey, type AgentKeyPair } from "./keys.js";
+import { ensureAgentKey, publicKeyPem, type AgentKeyPair } from "./keys.js";
 import { DeliveryStore, isTerminalTurnState, type PendingTurnRecord } from "./store.js";
 
 export interface DshLogger {
@@ -31,6 +31,7 @@ export interface DshLogger {
 
 export interface DshSessionEvent {
   type: string;
+  seq?: number;
   data?: {
     message?: { content?: readonly { type?: string; text?: string; [key: string]: unknown }[] };
     reason?: { kind?: string };
@@ -233,6 +234,7 @@ export class RoomBridge {
   private readonly deliveryChains = new Map<string, Promise<void>>();
   private readonly pendingBySession = new Map<string, PendingTurn[]>();
   private activeBySession = new Map<string, PendingTurn>();
+  private readonly lastTurnStartBySession = new Map<string, number>();
   private readonly taskSessions = new Map<string, string>();
   private recovering = false;
   private client: RoomClientLike | null = null;
@@ -295,11 +297,13 @@ export class RoomBridge {
       stale: boolean;
     }[];
     lastError: string | null;
+    publicKey: string | null;
   } {
     return {
       connected: this.connected,
       agentId: this.agentId,
       fingerprint: this.keys?.fingerprint ?? null,
+      publicKey: this.keys ? publicKeyPem(this.keys) : null,
       roomBaseUrl: this.config.roomBaseUrl,
       deliveries: this.store.counts(),
       mappings: [...this.mappings.values()].map((mapping) => ({
@@ -325,19 +329,31 @@ export class RoomBridge {
     }
     assertMappings(this.config.groups);
     await this.store.load();
+    if (this.store.lastLoadWarning) this.logger.warn(`agent-room: ${this.store.lastLoadWarning}`);
     await this.store.prune({ retentionDays: this.config.deliveryRetentionDays });
     for (const group of this.config.groups) this.mappings.set(group.groupId, group);
     for (const mapping of this.store.getMappings()) {
       const existing = this.mappings.get(mapping.groupId);
-      this.mappings.set(mapping.groupId, {
-        groupId: mapping.groupId,
-        sessionId: mapping.sessionId,
-        label: existing?.label ?? mapping.label,
-        lastSeenSeq: mapping.lastSeenSeq ?? null,
-        backgroundVersion: mapping.backgroundVersion ?? null,
-        contextEpoch: mapping.contextEpoch ?? 0,
-        handoff: mapping.handoff ?? null,
-      });
+      this.mappings.set(
+        mapping.groupId,
+        existing
+          ? {
+              ...existing,
+              lastSeenSeq: mapping.lastSeenSeq ?? null,
+              backgroundVersion: mapping.backgroundVersion ?? null,
+              contextEpoch: mapping.contextEpoch ?? 0,
+              handoff: mapping.handoff ?? null,
+            }
+          : {
+              groupId: mapping.groupId,
+              sessionId: mapping.sessionId,
+              label: mapping.label,
+              lastSeenSeq: mapping.lastSeenSeq ?? null,
+              backgroundVersion: mapping.backgroundVersion ?? null,
+              contextEpoch: mapping.contextEpoch ?? 0,
+              handoff: mapping.handoff ?? null,
+            },
+      );
     }
     if (this.mappings.size === 0) {
       this.logger.warn("agent-room: no group -> session mappings configured; bridging is idle");
@@ -378,15 +394,26 @@ export class RoomBridge {
     for (const group of next.groups) this.mappings.set(group.groupId, group);
     for (const mapping of this.store.getMappings()) {
       const existing = this.mappings.get(mapping.groupId);
-      this.mappings.set(mapping.groupId, {
-        groupId: mapping.groupId,
-        sessionId: mapping.sessionId,
-        label: existing?.label ?? mapping.label,
-        lastSeenSeq: mapping.lastSeenSeq ?? null,
-        backgroundVersion: mapping.backgroundVersion ?? null,
-        contextEpoch: mapping.contextEpoch ?? 0,
-        handoff: mapping.handoff ?? null,
-      });
+      this.mappings.set(
+        mapping.groupId,
+        existing
+          ? {
+              ...existing,
+              lastSeenSeq: mapping.lastSeenSeq ?? null,
+              backgroundVersion: mapping.backgroundVersion ?? null,
+              contextEpoch: mapping.contextEpoch ?? 0,
+              handoff: mapping.handoff ?? null,
+            }
+          : {
+              groupId: mapping.groupId,
+              sessionId: mapping.sessionId,
+              label: mapping.label,
+              lastSeenSeq: mapping.lastSeenSeq ?? null,
+              backgroundVersion: mapping.backgroundVersion ?? null,
+              contextEpoch: mapping.contextEpoch ?? 0,
+              handoff: mapping.handoff ?? null,
+            },
+      );
     }
     if (this.connected) void this.reportBindings();
     if (urlChanged && this.client) {
@@ -1371,6 +1398,12 @@ export class RoomBridge {
   }
 
   private handleSessionEvent(sessionId: string, event: DshSessionEvent): void {
+    if (event.type === "turn/start") {
+      if (typeof event.data?.turn === "number") {
+        this.lastTurnStartBySession.set(sessionId, event.data.turn);
+      }
+      return;
+    }
     const queue = this.pendingBySession.get(sessionId);
     if (!queue || queue.length === 0) return;
     // Correlate events strictly through the Room request id (rpcId) and the DSH
@@ -1381,7 +1414,7 @@ export class RoomBridge {
       if (!rpcId) return;
       const turn = queue.find((candidate) => candidate.requestId === rpcId);
       if (!turn) return;
-      const turnNumber = event.data?.turn;
+      const turnNumber = event.data?.turn ?? this.lastTurnStartBySession.get(sessionId);
       if (typeof turnNumber === "number") {
         turn.turnNumber = turnNumber;
         void this.store
@@ -1400,8 +1433,9 @@ export class RoomBridge {
       typeof eventTurn === "number"
         ? queue.find((candidate) => candidate.turnNumber === eventTurn)
         : undefined;
-    if (!turn) turn = this.activeBySession.get(sessionId);
+    if (!turn && typeof eventTurn !== "number") turn = this.activeBySession.get(sessionId);
     if (!turn) return;
+    if (typeof eventTurn === "number" && turn.turnNumber === null) return;
     if (
       typeof eventTurn === "number" &&
       typeof turn.turnNumber === "number" &&
@@ -1630,14 +1664,21 @@ export class RoomBridge {
           }
           continue;
         }
-        const turnNumber = userEvent.data?.turn;
+        const userIndex = events.indexOf(userEvent);
+        const turnStart = [...events.slice(0, userIndex)]
+          .reverse()
+          .find(
+            (event) =>
+              event.type === "turn/start" && typeof event.data?.turn === "number",
+          );
+        const turnNumber = turnStart?.data?.turn ?? userEvent.data?.turn;
         if (typeof turnNumber !== "number") continue;
         const ended = events.find(
           (event) => event.type === "turn/end" && event.data?.turn === turnNumber,
         );
         if (!ended) {
-          const userTurn = userEvent.data?.turn;
-          if (typeof userTurn === "number") record.turnNumber = userTurn;
+          const userTurn = turnNumber;
+          record.turnNumber = userTurn;
           const turn = this.enqueuePending(record);
           if (typeof userTurn === "number") turn.turnNumber = userTurn;
           this.activeBySession.set(record.sessionId, turn);

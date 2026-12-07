@@ -11,7 +11,6 @@ import type { Principal } from "./principal.js";
 const PUBLIC_PATHS = new Set([
   "/healthz",
   "/readyz",
-  "/ws",
   "/api/v1/agent/challenge",
   "/api/v1/agent/connect",
   "/api/v1/agent/socket-ticket",

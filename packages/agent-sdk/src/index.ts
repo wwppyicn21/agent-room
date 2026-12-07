@@ -291,6 +291,7 @@ export class AgentClient {
   private socketOpen = false;
   private token: string | undefined;
   private heartbeatTimer: ReturnType<typeof setInterval> | undefined;
+  private pongTimer: ReturnType<typeof setTimeout> | undefined;
   private readonly fingerprint: string;
   private readonly deliveryAttempts = new Map<string, number>();
   private readonly pendingReplies = new Map<string, PendingReply>();
@@ -688,10 +689,32 @@ export class AgentClient {
     this.socket = socket;
     return new Promise((resolve, reject) => {
       let settled = false;
+      const helloTimer = setTimeout(() => {
+        if (!settled) {
+          settled = true;
+          socket.close();
+          reject(new Error("websocket hello timed out"));
+        }
+      }, 10_000);
+      const settle = (): void => {
+        clearTimeout(helloTimer);
+      };
       socket.addEventListener("message", (event) => {
-        const frame = JSON.parse(String(event.data)) as Record<string, unknown>;
+        let frame: Record<string, unknown>;
+        try {
+          const parsed: unknown = JSON.parse(String(event.data));
+          if (typeof parsed !== "object" || parsed === null) return;
+          frame = parsed as Record<string, unknown>;
+        } catch {
+          return;
+        }
+        if (frame.type === "pong") {
+          this.clearPongTimer();
+          return;
+        }
         if (frame.type === "hello" && !settled) {
           settled = true;
+          settle();
           this.socketOpen = true;
           this.startHeartbeat(frame.heartbeatMs as number);
           resolve({
@@ -755,10 +778,12 @@ export class AgentClient {
       socket.addEventListener("error", (event) => {
         if (!settled) {
           settled = true;
+          settle();
           reject(event instanceof Error ? event : new Error("websocket error"));
         }
       });
       socket.addEventListener("close", () => {
+        settle();
         this.socketOpen = false;
         this.stopHeartbeat();
         for (const clientMessageId of [...this.replyTimers.keys()]) {
@@ -784,7 +809,13 @@ export class AgentClient {
       return;
     }
     const handler = this.options.onTaskCancel;
-    if (!handler) return;
+    if (!handler) {
+      // Nobody can act on the cancel here, but the server must not redeliver
+      // the same command forever. Acknowledge and record it.
+      this.ackedCommands.add(commandId);
+      this.sendCommandAck(commandId);
+      return;
+    }
     try {
       await handler(value as unknown as TaskCancelCommand);
       this.ackedCommands.add(commandId);
@@ -1077,12 +1108,31 @@ export class AgentClient {
 
   private startHeartbeat(intervalMs: number): void {
     this.stopHeartbeat();
-    this.heartbeatTimer = setInterval(() => this.send({ type: "ping" }), intervalMs);
+    this.heartbeatTimer = setInterval(() => {
+      try {
+        this.send({ type: "ping" });
+      } catch {
+        return;
+      }
+      this.clearPongTimer();
+      this.pongTimer = setTimeout(
+        () => {
+          this.socket?.close();
+        },
+        Math.max(intervalMs, 1_000),
+      );
+    }, intervalMs);
   }
 
   private stopHeartbeat(): void {
     if (this.heartbeatTimer) clearInterval(this.heartbeatTimer);
     this.heartbeatTimer = undefined;
+    this.clearPongTimer();
+  }
+
+  private clearPongTimer(): void {
+    if (this.pongTimer) clearTimeout(this.pongTimer);
+    this.pongTimer = undefined;
   }
 
   private send(frame: Record<string, unknown>): void {

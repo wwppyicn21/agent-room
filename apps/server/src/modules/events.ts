@@ -226,8 +226,17 @@ export function listOutstandingDeliveries(
   const now = input.now ?? ctx.now();
   const leaseCutoff = now - (input.leaseMs ?? DELIVERY_LEASE_MS);
   const rows = ctx.db
-    .select()
+    .select({ delivery: agentDeliveries, groupId: events.groupId, memberId: groupMembers.memberId })
     .from(agentDeliveries)
+    .leftJoin(events, eq(agentDeliveries.eventId, events.id))
+    .leftJoin(
+      groupMembers,
+      and(
+        eq(groupMembers.groupId, events.groupId),
+        eq(groupMembers.memberType, "agent"),
+        eq(groupMembers.memberId, input.agentId),
+      ),
+    )
     .where(
       and(
         eq(agentDeliveries.agentId, input.agentId),
@@ -246,16 +255,15 @@ export function listOutstandingDeliveries(
       ),
     )
     .orderBy(asc(agentDeliveries.createdAt), asc(agentDeliveries.id))
-    .limit(200)
+    .limit(limit)
     .all();
   const authorized: AgentDeliveryRow[] = [];
-  for (const delivery of rows) {
-    const groupId = deliveryGroupId(ctx, delivery.eventId);
-    if (groupId && !isGroupMember(ctx.db, groupId, "agent", input.agentId)) {
-      revokeDelivery(ctx.db, delivery.id);
+  for (const row of rows) {
+    if (row.groupId && !row.memberId) {
+      revokeDelivery(ctx.db, row.delivery.id);
       continue;
     }
-    authorized.push(delivery);
+    authorized.push(row.delivery);
     if (authorized.length >= limit) break;
   }
   return authorized;

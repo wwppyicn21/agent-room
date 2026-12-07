@@ -109,9 +109,7 @@ export async function buildApp({
     if (config.webRoot && (request.method === "GET" || request.method === "HEAD")) {
       const asset =
         resolveWebAsset(config.webRoot, path) ??
-        (path.startsWith("/api/") || path === "/ws" || traversal
-          ? null
-          : spaFallback(config.webRoot));
+        (path.startsWith("/api/") || traversal ? null : spaFallback(config.webRoot));
       if (asset) return sendWebAsset(reply, asset);
     }
     return reply.status(404).send({
@@ -126,7 +124,7 @@ export async function buildApp({
     return { status: "ready", database: "ok" };
   });
 
-  await app.register(websocket);
+  await app.register(websocket, { options: { maxPayload: 256 * 1024 } });
 
   const accessVerifier = injectedAccessVerifier ?? createAccessVerifier(config);
   await registerAuth(app, { config, ctx, verifier: accessVerifier });
@@ -145,36 +143,6 @@ export async function buildApp({
     allowedOrigins: config.realtimeAllowedOrigins,
     maxConnectionsPerUser: config.realtimeMaxConnectionsPerUser,
     ticketsPerMinute: config.realtimeTicketsPerMinute,
-  });
-
-  // Legacy shell endpoint kept for compatibility; business traffic uses the
-  // authenticated `/api/v1/agent/connect` socket.
-  app.get("/ws", { websocket: true }, (socket) => {
-    socket.send(
-      JSON.stringify({ type: "hello", server: "agent-room", time: new Date().toISOString() }),
-    );
-
-    socket.on("message", (raw: Buffer) => {
-      let message: unknown;
-      try {
-        message = JSON.parse(raw.toString());
-      } catch {
-        socket.send(JSON.stringify({ type: "error", code: "invalid_json" }));
-        return;
-      }
-
-      if (typeof message === "object" && message !== null && "type" in message) {
-        if (message.type === "ping") {
-          socket.send(JSON.stringify({ type: "pong", time: new Date().toISOString() }));
-          return;
-        }
-      }
-      socket.send(JSON.stringify({ type: "error", code: "unknown_type" }));
-    });
-
-    socket.on("error", (error: Error) => {
-      app.log.warn({ err: error }, "websocket error");
-    });
   });
 
   return app;

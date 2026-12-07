@@ -283,7 +283,7 @@ export function SkillsView({
                       <span className="muted small"> v{skill.currentVersion}</span>
                     )}
                   </h3>
-                  {skill.source ? (
+                  {skill.source && /^https?:\/\//i.test(skill.source) ? (
                     <a
                       className="skill-source"
                       href={skill.source}
@@ -292,6 +292,8 @@ export function SkillsView({
                     >
                       {skill.source}
                     </a>
+                  ) : skill.source ? (
+                    <span className="skill-source">{skill.source}</span>
                   ) : (
                     <span className="muted small">Library skill</span>
                   )}

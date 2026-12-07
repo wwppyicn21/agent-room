@@ -198,6 +198,23 @@ window.__ModuleLoader__.load({
       const form = props.form;
       const t = props.t;
       const [draft, setDraft] = React.useState(null);
+      const [runtimeKey, setRuntimeKey] = React.useState("");
+      const effectiveKey = (draft && draft.publicKey) || runtimeKey;
+
+      React.useEffect(() => {
+        let live = true;
+        void fetch("/agent-room/api/state")
+          .then((response) => (response.ok ? response.json() : null))
+          .then((body) => {
+            if (live && body && body.state && typeof body.state.publicKey === "string") {
+              setRuntimeKey(body.state.publicKey);
+            }
+          })
+          .catch(() => {});
+        return () => {
+          live = false;
+        };
+      }, []);
       const [error, setError] = React.useState("");
       const [notice, setNotice] = React.useState("");
       const [busy, setBusy] = React.useState(false);
@@ -528,17 +545,17 @@ window.__ModuleLoader__.load({
           h("p", { style: { margin: "0 0 8px", fontSize: 12, opacity: 0.62 } }, t("publicKeyHint")),
           h("textarea", {
             readOnly: true,
-            rows: draft.publicKey ? 6 : 2,
-            value: draft.publicKey || t("publicKeyPending"),
+            rows: effectiveKey ? 6 : 2,
+            value: effectiveKey || t("publicKeyPending"),
             style: { ...inputStyle, resize: "vertical", fontFamily: "monospace", fontSize: 11 },
           }),
           h(
             "button",
             {
               type: "button",
-              disabled: !draft.publicKey,
+              disabled: !effectiveKey,
               onClick: () => {
-                void window.navigator.clipboard.writeText(draft.publicKey).then(
+                void window.navigator.clipboard.writeText(effectiveKey).then(
                   () => setNotice(t("copied")),
                   () => setError(t("copyFailed")),
                 );
@@ -550,8 +567,8 @@ window.__ModuleLoader__.load({
                 border: "1px solid color-mix(in srgb, currentColor 22%, transparent)",
                 background: "transparent",
                 color: "inherit",
-                cursor: draft.publicKey ? "pointer" : "not-allowed",
-                opacity: draft.publicKey ? 1 : 0.5,
+                cursor: effectiveKey ? "pointer" : "not-allowed",
+                opacity: effectiveKey ? 1 : 0.5,
               },
             },
             t("copy"),

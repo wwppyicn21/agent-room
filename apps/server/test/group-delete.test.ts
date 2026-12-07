@@ -57,6 +57,22 @@ describe("group deletion", () => {
     expect(ctx.db.select().from(groups).where(eq(groups.id, groupId)).all()).toHaveLength(1);
   });
 
+  it("rejects a read-only member even when they are a group manager role", () => {
+    const { ctx } = room();
+    const owner = seedUser(ctx, "owner", "owner");
+    const reader = seedUser(ctx, "reader", "readonly");
+    const groupId = seedGroup(ctx, owner);
+    addMember(ctx, {
+      groupId,
+      actorUserId: owner,
+      memberType: "user",
+      memberId: reader,
+      memberRole: "admin",
+    });
+    expect(() => deleteGroup(ctx, { groupId, actorUserId: reader })).toThrow(ForbiddenError);
+    expect(ctx.db.select().from(groups).where(eq(groups.id, groupId)).all()).toHaveLength(1);
+  });
+
   it("lets a system admin delete a group without being a member", () => {
     const { ctx } = room();
     const owner = seedUser(ctx, "owner", "owner");

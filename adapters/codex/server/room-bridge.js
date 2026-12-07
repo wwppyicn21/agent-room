@@ -28,6 +28,7 @@ export class AgentRoomBridge {
     this.codex = new CodexAppServer({ log });
     this.writeChain = Promise.resolve();
     this.deliveryChains = new Map();
+    this.inFlight = new Set();
     this.ownerToken = randomUUID();
     this.ownerHandle = null;
     this.ownerHeartbeat = null;
@@ -261,11 +262,15 @@ export class AgentRoomBridge {
     if (frame.type === "event.deliver") {
       try {
         const key = frame.event?.groupId || frame.deliveryId;
+        this.inFlight.add(frame.deliveryId);
         const previous = this.deliveryChains.get(key) || Promise.resolve();
         const current = previous.catch(() => {}).then(() => this.handleDelivery(frame.deliveryId, frame.event));
         this.deliveryChains.set(key, current);
         try { await current; }
-        finally { if (this.deliveryChains.get(key) === current) this.deliveryChains.delete(key); }
+        finally {
+          this.inFlight.delete(frame.deliveryId);
+          if (this.deliveryChains.get(key) === current) this.deliveryChains.delete(key);
+        }
         this.send({ type: "event.ack", deliveryIds: [frame.deliveryId] });
       } catch (error) {
         this.log(`delivery processing failed: ${error.message}`);
@@ -330,6 +335,10 @@ export class AgentRoomBridge {
       return;
     }
     if (previous?.state === "running") {
+      // Reconnect redelivers an unacked delivery while the original Codex turn
+      // may still be running in this process. Let that turn finish instead of
+      // marking it failed and starting a second execution.
+      if (this.inFlight.has(deliveryId)) return;
       previous.state = "failed";
       previous.error = "Codex process restarted during this delivery; refusing to run the same turn twice.";
       this.state.deliveries[deliveryId] = "failed";

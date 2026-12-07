@@ -560,11 +560,11 @@ describe("agent sdk control commands", () => {
     expect(commandAcks(socket)).toHaveLength(0);
   });
 
-  it("leaves commands unacknowledged when no cancel handler is configured", async () => {
+  it("acknowledges commands when no cancel handler is configured", async () => {
     const { socket } = await openClient();
     socket.emit(commandFrame("cmd_unhandled"));
     await flush();
-    expect(commandAcks(socket)).toHaveLength(0);
+    expect(commandAcks(socket)).toHaveLength(1);
   });
 });
 

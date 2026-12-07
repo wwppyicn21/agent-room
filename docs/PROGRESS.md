@@ -1,5 +1,24 @@
 # 实施记录
 
+## 第五轮代码审查整改（2026-12-07）
+
+- P1-1：DSH turn 归属改为按真实事件形状关联。实时事件在 `turn/start` 记录当前 turn，`user/message` 只按 rpcId 匹配 Room turn，并取最近 `turn/start` 的 turn 号；恢复路径按 `seq` 顺序向前查找最近的 `turn/start`，不再依赖不存在的 `user/message.data.turn`。测试 Fake 改为真实 `turn/start` + `user/message(source.rpcId)` 形状。
+- P2-1：WebSocket 全局 `maxPayload` 设为 256 KiB；移除未认证的 legacy `/ws` 端点与测试。
+- P2-2：`deleteGroup` 增加 `requireWriteUser`，readonly 群管理员不能再删群。
+- P2-3：key revoke 先校验 key 归属，再吊销；错误 agentId 返回 404 且不产生副作用。
+- P2-5：显式 config mapping 优先于 store 中的旧 mapping，避免显式改绑被每秒 refresh 覆盖。
+- P2-10：SDK WebSocket 帧解析对畸形 JSON 容错，不再抛出崩溃。
+- P2-11：无 `onTaskCancel` 时也 ack 取消命令，避免永久重投。
+- P2-13：Skill source 仅允许 http(s) 链接，其他值按文本显示，阻止 `javascript:`。
+- P2-4：`listOutstandingDeliveries` 改为 join events/group_members 一次查询，只在撤销越权投递时逐条写回，消除每行 N+1。
+- P2-6：停止由插件字符串改写 profile `cordis.patch.yml`；公钥改由运行时状态接口 `/agent-room/api/state` 暴露，详情页直接读取展示，配置不再写入。
+- P2-7：DeliveryStore JSON 损坏时隔离为 `.corrupt-<ts>` 并继续启动，不再永久不可用；记录 `lastLoadWarning` 告警。
+- P2-8：Codex bridge 记录 in-flight delivery；重连重投时若原轮次仍在执行，不再误标 failed/重复执行。
+- P2-9：Windows 下生成私钥后调用 `icacls` 移除继承并只授权当前用户。
+- P2-12：SDK 增加 hello 超时与 pong 看门狗；pong 超时关闭 socket 触发重连。
+- P3 部分：`rejectProposal` 改为事务 + `requireActiveGroup`；静态文件 realpath 校验阻止符号链接逃逸。
+- 验证：Server 385 tests、Plugin 84、E2E 15；lint/typecheck/format/build 全过。
+
 ## 第四轮代码审查整改（2026-12-06）
 
 - R4-01：0022 迁移 `when` 修正为晚于 0021；新增启动前兼容修复（已按旧时间戳记录 0022 的数据库会把记录前移，缺列时补列与索引），并新增“0021 升级到当前版本”的真实 migrator 测试。

@@ -307,35 +307,40 @@ export function rejectProposal(
   const row = requireProposal(db, input.proposalId);
   requireWriteUser(db, input.actorUserId);
   requireGroupManager(db, row.groupId, { type: "user", id: input.actorUserId });
-  const result = db
-    .update(proposals)
-    .set({
-      status: "rejected",
-      decidedByUserId: input.actorUserId,
-      decidedAt: ctx.now(),
-      reason: body.reason ?? null,
-      updatedAt: ctx.now(),
-    })
-    .where(and(eq(proposals.id, row.id), eq(proposals.status, "pending")))
-    .run();
-  if (result.changes !== 1) throw new ConflictError("proposal is no longer pending");
-  appendEvent(db, {
-    type: "proposal.rejected",
-    actor: { type: "user", id: input.actorUserId },
-    groupId: row.groupId,
-    payload: { proposalId: row.id, reason: body.reason ?? null },
-    createdAt: ctx.now(),
+  requireActiveGroup(db, row.groupId);
+  return db.transaction((transaction) => {
+    const tx = transaction as unknown as RoomDb;
+    const now = ctx.now();
+    const result = tx
+      .update(proposals)
+      .set({
+        status: "rejected",
+        decidedByUserId: input.actorUserId,
+        decidedAt: now,
+        reason: body.reason ?? null,
+        updatedAt: now,
+      })
+      .where(and(eq(proposals.id, row.id), eq(proposals.status, "pending")))
+      .run();
+    if (result.changes !== 1) throw new ConflictError("proposal is no longer pending");
+    appendEvent(tx, {
+      type: "proposal.rejected",
+      actor: { type: "user", id: input.actorUserId },
+      groupId: row.groupId,
+      payload: { proposalId: row.id, reason: body.reason ?? null },
+      createdAt: now,
+    });
+    recordAudit(tx, {
+      actorType: "user",
+      actorId: input.actorUserId,
+      action: "proposal.reject",
+      targetType: "proposal",
+      targetId: row.id,
+      metadata: { reason: body.reason ?? null },
+      createdAt: now,
+    });
+    return view(tx, tx.select().from(proposals).where(eq(proposals.id, row.id)).get()!);
   });
-  recordAudit(db, {
-    actorType: "user",
-    actorId: input.actorUserId,
-    action: "proposal.reject",
-    targetType: "proposal",
-    targetId: row.id,
-    metadata: { reason: body.reason ?? null },
-    createdAt: ctx.now(),
-  });
-  return view(db, db.select().from(proposals).where(eq(proposals.id, row.id)).get()!);
 }
 
 export function withdrawProposal(

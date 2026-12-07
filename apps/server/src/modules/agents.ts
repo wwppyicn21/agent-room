@@ -292,13 +292,18 @@ export function addAgentKey(
   }
 }
 
+export function getAgentKey(ctx: RoomContext, keyId: string): AgentKeyRow {
+  const key = ctx.db.select().from(agentKeys).where(eq(agentKeys.id, keyId)).get();
+  if (!key) throw new NotFoundError(`agent key ${keyId} not found`);
+  return key;
+}
+
 export function revokeAgentKey(
   ctx: RoomContext,
   input: { keyId: string; actorUserId: string },
 ): AgentKeyRow {
   requireSystemAdmin(ctx.db, input.actorUserId);
-  const key = ctx.db.select().from(agentKeys).where(eq(agentKeys.id, input.keyId)).get();
-  if (!key) throw new NotFoundError(`agent key ${input.keyId} not found`);
+  const key = getAgentKey(ctx, input.keyId);
   if (key.status === "revoked") return key;
   const now = ctx.now();
   return ctx.db.transaction((transaction) => {

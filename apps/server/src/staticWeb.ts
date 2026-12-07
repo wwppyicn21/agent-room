@@ -1,4 +1,4 @@
-import { createReadStream, statSync } from "node:fs";
+import { createReadStream, realpathSync, statSync } from "node:fs";
 import { extname, resolve, sep } from "node:path";
 
 const CONTENT_TYPES: Record<string, string> = {
@@ -43,6 +43,10 @@ export function resolveWebAsset(root: string, urlPath: string): WebAsset | null 
   if (!inside(root, file)) return null;
   try {
     if (!statSync(file).isFile()) return null;
+    // A symlink inside WEB_ROOT must not escape it.
+    const realRoot = realpathSync(root);
+    const realFile = realpathSync(file);
+    if (!inside(realRoot, realFile)) return null;
   } catch {
     return null;
   }
