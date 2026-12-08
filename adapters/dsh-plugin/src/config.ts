@@ -1,3 +1,5 @@
+import { basename, dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import z from "@deepseek-ai/schemastery";
 
 /**
@@ -37,9 +39,24 @@ export function assertMappings(
   }
 }
 
+/**
+ * Profile directory that owns this plugin installation. The Host does not
+ * always expose `DSH_PROFILE_DIR` to plugins, so fall back to the package
+ * location: `<profile>/node_modules/@room/dsh-plugin/lib/index.js`.
+ */
+function installedProfileDir(): string | null {
+  try {
+    const here = dirname(fileURLToPath(import.meta.url));
+    if (basename(resolve(here, "../..")) !== "@room") return null;
+    return resolve(here, "../../../..");
+  } catch {
+    return null;
+  }
+}
+
 /** Profile-scoped data directory for the key, config and delivery state. */
 export function defaultDataDir(env: NodeJS.ProcessEnv = process.env): string {
-  const profile = env.DSH_PROFILE_DIR?.trim();
+  const profile = env.DSH_PROFILE_DIR?.trim() || installedProfileDir();
   if (profile) return `${profile.replace(/\/+$/, "")}/agent-room`;
   const home = env.DSH_HOME?.trim() || `${env.HOME ?? "."}/.dsh`;
   return `${home.replace(/\/+$/, "")}/agent-room`;

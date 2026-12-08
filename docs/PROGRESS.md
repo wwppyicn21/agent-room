@@ -1499,3 +1499,20 @@ supported`；profile 本身带 `yaml`，插件 `dependencies` 也声明了 `yaml
 - 移除 `publicKey` 运行时字段与 patch 回写逻辑；公钥仍从 `/agent-room/api/state` 读取。
 - 测试：plugin `9 files / 117 tests`，全仓 `58 files / 385 tests`；lint/typecheck/format 通过。
 - 版本 0.1.9；bundle 构建 `lib/index.js`（`yaml` 仍为 external，依赖由 plugin 声明）。
+
+## 2026-12-08：数据目录迁到 `$DSH_PROFILE_DIR/agent-room`（0.1.11）
+
+用户要求默认目录用 profile 自己的 `agent-room`，并且插件不再依赖 profile patch：
+
+- 删除 `cordis.patch.yml` 里整个 `- id: agent-room` 段（bundle 默认 `enabled: true`）；
+- 运行数据迁到 `/data/dsh/profiles/web/agent-room/`（key/config/deliveries 哈希一致），
+  旧目录改名 `agent-room.migrated-20261208` 作备份；
+- 新增 `installedProfileDir()`：Host 未导出 `DSH_PROFILE_DIR` 时从
+  `<profile>/node_modules/@room/dsh-plugin/lib/index.js` 反推 profile（`../..` 是 `@room`），
+  `defaultDataDir` 优先环境变量、其次安装位置、最后 `DSH_HOME` 兜底；
+- 迁移踩坑：`config.yml` 里残留 `agentKeyPath: /data/dsh/agent-room/agent-key.pem`，
+  导致插件继续用旧目录私钥，Room 返回 `challenge failed (401)`；清空后恢复原身份
+  `agt_f2af2373…`（指纹 `665db1e9…`）。迁移必须清空 `agentKeyPath`。
+- 实测：`connected: true`、5 条映射、`/data/dsh/profiles/web/agent-room/config.yml`；
+  消息往返 seq 63→64 回复 `MIGRATED`。
+- 测试 plugin `9 files / 117 tests`、全仓 `58 files / 385 tests`；版本 0.1.11。
