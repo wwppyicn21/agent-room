@@ -64,6 +64,25 @@ describe("config.yml", () => {
     expect(merged.roomBaseUrl).toBe(base.roomBaseUrl);
   });
 
+  it("reads the Room URL dropdown options from roomBaseUrls", () => {
+    const dir = tempDir();
+    const path = join(dir, "config.yml");
+    const loaded = parseOwnConfig(
+      "roomBaseUrls:\n  - ' https://room.example.com '\n  - http://127.0.0.1:8787\n",
+      path,
+    );
+    expect(loaded.roomBaseUrls).toEqual(["https://room.example.com", "http://127.0.0.1:8787"]);
+    expect(loaded.roomBaseUrl).toBe(base.roomBaseUrl);
+    expect(base.roomBaseUrls).toContain("http://127.0.0.1:8787");
+
+    expect(() => parseOwnConfig('roomBaseUrls: "nope"', path)).toThrow(/must be a list/);
+    expect(() => parseOwnConfig('roomBaseUrls:\n  - ""', path)).toThrow(/non-empty/);
+    expect(() => parseOwnConfig("roomBaseUrls:\n  - https://a\n  - https://a", path)).toThrow(
+      /duplicates/,
+    );
+    expect(() => mergeSettings(base, { roomBaseUrls: "nope" })).toThrow(/must be a list/);
+  });
+
   it("rejects unknown options so typos are visible", () => {
     const dir = tempDir();
     const path = join(dir, "config.yml");

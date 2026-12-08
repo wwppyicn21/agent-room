@@ -1524,3 +1524,25 @@ supported`；profile 本身带 `yaml`，插件 `dependencies` 也声明了 `yaml
 - 新增 `initializeDataDirectory()`：启动时若目录不存在则 `mkdir 0700`（并 chmod），
   日志输出 `initialized data directory <path>`；`config.yml`、`agent-key.pem` 照常初始化。
 - 测试：新增“缺失目录会被初始化”用例；plugin `9 files / 118 tests`，全仓 `385 tests`。
+
+## 2026-12-08：Room 地址下拉 + Access 卡片自动收起（0.1.13）
+
+用户要求设置页的 Room 服务地址改为下拉、选项来自配置文件（默认公网 + 本地），并在
+检测到合法 `token.json` 后收起 Cloudflare Access 卡片、显示已配置提示：
+
+- `config.yml` 新增 `roomBaseUrls: string[]`（默认
+  `["https://room.wwppyicn21.date", "http://127.0.0.1:8787"]`，最多 50 个、trim、去重）；
+  `roomBaseUrl` 仍是当前选中值。设置页从 `GET /agent-room/api/config` 读取列表渲染
+  `<select>`，保存仍走 `POST /agent-room/api/config`；增删地址的 UI 留待后续，当前可手工编辑
+  `config.yml`。
+- `snapshot().access` 新增 `tokenFileValid` / `tokenFileError`：合法 = 文件可解析且
+  `CF-Access-Client-Id`、`CF-Access-Client-Secret` 都存在；`configured` 改为
+  `publicTarget && tokenFileValid`。Client 在合法时默认收起 Access 卡片并显示绿色
+  “已配置”提示，仍可展开替换；运行状态 5 秒轮询会同步该状态，补好 token 后无需刷新。
+- 测试：`pnpm plugin:typecheck`、`pnpm plugin:test`（9 files / 121 tests）、
+  `pnpm plugin:build`（911.1kb）通过；新增非法 token、本机目标+合法 token、下拉选项解析/去重
+  等用例。构建产物与 profile 安装的 `lib/index.js` 为同一硬链接（inode 3940789）。
+- 运行中的 `dsh web` 通过插件管理器禁用/启用完成重载（未重启进程）：
+  `GET /agent-room/api/config` 已返回 `roomBaseUrls`，`/state` 返回 `tokenFileValid: true`，
+  `connected: true` 且 5 条映射保持；同步 profile 的 `client.js` 后浏览器模块包 rev 更新。
+- 版本 0.1.13。

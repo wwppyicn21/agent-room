@@ -67,6 +67,8 @@ const snapshot: ReturnType<RoomBridge["snapshot"]> = {
     publicTarget: false,
     tokenFile: "/data/agent-room/token.json",
     tokenFileExists: false,
+    tokenFileValid: false,
+    tokenFileError: null,
     configured: false,
     source: "none",
     active: false,

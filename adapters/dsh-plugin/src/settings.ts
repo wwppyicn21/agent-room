@@ -13,6 +13,7 @@ export const CONFIG_FILE = "config.yml";
 /** Options accepted in config.yml. */
 export const CONFIG_FILE_FIELDS = [
   "roomBaseUrl",
+  "roomBaseUrls",
   "agentKeyPath",
   "defaultWorkspace",
   "defaultWorkspaceId",
@@ -35,6 +36,8 @@ export interface GroupSettings {
 
 export interface PluginSettings {
   roomBaseUrl: string;
+  /** Choices offered by the settings-page Room URL dropdown (config.yml). */
+  roomBaseUrls: string[];
   agentKeyPath: string;
   defaultWorkspace: string;
   defaultWorkspaceId: string;
@@ -49,6 +52,7 @@ export interface PluginSettings {
 
 export const DEFAULT_SETTINGS: PluginSettings = {
   roomBaseUrl: "http://127.0.0.1:8787",
+  roomBaseUrls: ["https://room.wwppyicn21.date", "http://127.0.0.1:8787"],
   agentKeyPath: "",
   defaultWorkspace: "",
   defaultWorkspaceId: "",
@@ -191,6 +195,25 @@ function applyDoc(
     });
   }
 
+  let roomBaseUrls = base.roomBaseUrls;
+  if (doc.roomBaseUrls !== undefined) {
+    if (!Array.isArray(doc.roomBaseUrls)) {
+      throw new ConfigFileError(`${path}: roomBaseUrls must be a list`);
+    }
+    if (doc.roomBaseUrls.length > 50) {
+      throw new ConfigFileError(`${path}: roomBaseUrls must contain at most 50 addresses`);
+    }
+    roomBaseUrls = doc.roomBaseUrls.map((entry, index) => {
+      if (typeof entry !== "string" || !entry.trim()) {
+        throw new ConfigFileError(`${path}: roomBaseUrls[${index}] must be a non-empty string`);
+      }
+      return entry.trim();
+    });
+    if (new Set(roomBaseUrls).size !== roomBaseUrls.length) {
+      throw new ConfigFileError(`${path}: roomBaseUrls must not contain duplicates`);
+    }
+  }
+
   const policy = str("sessionCreationPolicy", base.sessionCreationPolicy);
   if (policy !== "never" && policy !== "explicit") {
     throw new ConfigFileError(`${path}: sessionCreationPolicy must be "never" or "explicit"`);
@@ -198,6 +221,7 @@ function applyDoc(
 
   return {
     roomBaseUrl: str("roomBaseUrl", base.roomBaseUrl).trim() || base.roomBaseUrl,
+    roomBaseUrls,
     agentKeyPath: str("agentKeyPath", base.agentKeyPath),
     defaultWorkspace: str("defaultWorkspace", base.defaultWorkspace),
     defaultWorkspaceId: str("defaultWorkspaceId", base.defaultWorkspaceId),
@@ -228,9 +252,13 @@ export function readOwnConfig(path: string): PluginSettings {
 }
 
 /** Last-modified marker used to reload config.yml without restarting DSH. */
-/** Shallow copy is enough: `groups` is replaced wholesale by the parser. */
+/** Shallow copy is enough: `groups` and `roomBaseUrls` are replaced wholesale by the parser. */
 export function cloneSettings(settings: PluginSettings): PluginSettings {
-  return { ...settings, groups: settings.groups.map((group) => ({ ...group })) };
+  return {
+    ...settings,
+    groups: settings.groups.map((group) => ({ ...group })),
+    roomBaseUrls: [...settings.roomBaseUrls],
+  };
 }
 
 export function configFileMtime(path: string): number | null {

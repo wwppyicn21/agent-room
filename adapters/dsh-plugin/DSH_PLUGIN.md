@@ -43,7 +43,10 @@ pnpm --filter @room/dsh-plugin build
 
 ```yaml
 # <dataDir>/config.yml（片段）
-roomBaseUrl: http://127.0.0.1:8787
+roomBaseUrl: http://127.0.0.1:8787   # 当前选中的地址
+roomBaseUrls:                        # 设置页下拉选项（缺失时用内置默认）
+  - https://room.wwppyicn21.date
+  - http://127.0.0.1:8787
 groups:
   - groupId: grp_xxx
     sessionId: session-xxx
@@ -77,12 +80,15 @@ Service Token。Token **只**从 `<dataDir>/token.json` 读取，由设置页的
 配置，也不会把 token 写进 `config.yml`。
 
 - `roomBaseUrl` 是本机地址（`127.0.0.1` / `localhost` / `::1`）时不需要 `token.json`；
-- 公网地址 + `token.json` 不存在或格式错误时，插件**报告错误并停止公网连接**：不会发送
-  任何 HTTP/WS 请求，`lastError` 与状态接口 `access.error` 会写明缺失路径与固定键名；
-- 重新登录/补上文件后，插件在下次重连（≤30 秒）自动恢复，无需重启。
+- 公网地址 + `token.json` 不存在、格式错误或缺少任一固定键时，插件**报告错误并停止公网连接**：
+  不会发送任何 HTTP/WS 请求，`lastError` 与状态接口 `access.error` 会写明缺失路径与固定键名；
+- 重新登录/补上文件后，插件在下次重连（≤30 秒）自动恢复，无需重启；
+- 只要 `token.json` 内容合法（两个键都存在），设置页的 **Cloudflare Access** 卡片就自动收起并
+  显示已配置提示（即使当前选中的是本机地址）；文件损坏时展开并显示具体原因。
 
 `GET /agent-room/api/state` 同时返回 `configFile`、`configFileError` 与
-`access { publicTarget, tokenFile, tokenFileExists, configured, source, active, error }`；
+`access { publicTarget, tokenFile, tokenFileExists, tokenFileValid, tokenFileError, configured, source, active, error }`；
+其中 `configured` 只在“公网目标且 token 合法”时为真，`tokenFileValid` 只表示文件内容可解析。
 `GET /agent-room/api/config` 返回设置页所需的全部选项（不含 token）。
 设置页保存走 `POST /agent-room/api/config`（JSON `{config:{…}}`），token 走
 `POST /agent-room/api/token`（`{clientId, clientSecret}`），两者都返回最新状态。
@@ -91,7 +97,8 @@ Service Token。Token **只**从 `<dataDir>/token.json` 读取，由设置页的
 
 | 字段                 | 默认                    | 说明                                                                        |
 | -------------------- | ----------------------- | --------------------------------------------------------------------------- |
-| `roomBaseUrl`        | `http://127.0.0.1:8787` | Room Server 地址                                                            |
+| `roomBaseUrl`        | `http://127.0.0.1:8787` | 当前选中的 Room Server 地址                                                  |
+| `roomBaseUrls`       | 公网 + 本地两个地址     | 设置页“Room 服务地址”下拉选项；最多 50 个，自动去重                          |
 | `agentKeyPath`       | 空                      | Ed25519 PKCS#8 PEM 路径；空则使用数据目录                                   |
 | `groups`             | `[]`                    | 显式 `{ groupId, sessionId, label }` 映射                                   |
 | `sessionCreationPolicy` | `never`              | 默认只绑定已有 Session；`explicit` 才允许创建独立 Session                    |

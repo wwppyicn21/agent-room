@@ -481,6 +481,8 @@ describe("DSH plugin bridge", () => {
       publicTarget: false,
       tokenFile: join(harness.temp, "token.json"),
       tokenFileExists: false,
+      tokenFileValid: false,
+      tokenFileError: null,
       configured: false,
       source: "none",
       active: false,
@@ -502,12 +504,50 @@ describe("DSH plugin bridge", () => {
     expect(withAccess.bridge.snapshot().access).toMatchObject({
       publicTarget: true,
       tokenFileExists: true,
+      tokenFileValid: true,
+      tokenFileError: null,
       configured: true,
       source: "file",
       active: true,
       error: null,
     });
     await withAccess.bridge.stop();
+  });
+
+  it("marks an existing but malformed token.json as not configured", () => {
+    const harness = makeHarness([], { roomBaseUrl: "https://room.example.com" });
+    const tokenPath = join(harness.temp, "token.json");
+    writeFileSync(tokenPath, JSON.stringify({ "CF-Access-Client-Id": "abc.access" }), {
+      mode: 0o600,
+    });
+    const snapshot = harness.bridge.snapshot();
+    expect(snapshot.access.publicTarget).toBe(true);
+    expect(snapshot.access.tokenFileExists).toBe(true);
+    expect(snapshot.access.tokenFileValid).toBe(false);
+    expect(snapshot.access.configured).toBe(false);
+    expect(snapshot.access.source).toBe("none");
+    expect(snapshot.access.tokenFileError).toContain("CF-Access-Client-Secret");
+
+    writeFileSync(tokenPath, "{not json", { mode: 0o600 });
+    expect(harness.bridge.snapshot().access.tokenFileValid).toBe(false);
+    expect(harness.bridge.snapshot().access.tokenFileError).toContain("JSON");
+  });
+
+  it("reports a valid token.json even when the current target is local", () => {
+    const harness = makeHarness([], {});
+    writeFileSync(
+      join(harness.temp, "token.json"),
+      JSON.stringify({
+        "CF-Access-Client-Id": "abc.access",
+        "CF-Access-Client-Secret": "cfast_secret",
+      }),
+      { mode: 0o600 },
+    );
+    const snapshot = harness.bridge.snapshot();
+    expect(snapshot.access.publicTarget).toBe(false);
+    expect(snapshot.access.tokenFileValid).toBe(true);
+    expect(snapshot.access.tokenFileError).toBeNull();
+    expect(snapshot.access.configured).toBe(false);
   });
 
   it("stops connecting to a public target until token.json exists", async () => {

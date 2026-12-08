@@ -23,7 +23,9 @@ window.__ModuleLoader__.load({
       connection: "Connection",
       baseUrl: "Room server URL",
       baseUrlHint:
-        "For example http://127.0.0.1:8787. The plugin keeps its own Ed25519 key under the profile data directory.",
+        "Options come from roomBaseUrls in the plugin's config.yml; the built-in list contains the public and the local address. The plugin keeps its own Ed25519 key under the profile data directory.",
+      baseUrlLocal: "local",
+      baseUrlPublic: "public",
       forwarding: "Group to Session forwarding",
       forwardingHint:
         "Add one row per Room group. Messages in that group are forwarded into the bound DSH session; replies return to the same Room thread.",
@@ -103,6 +105,16 @@ window.__ModuleLoader__.load({
       tokenConfigured: "token.json exists",
       tokenMissing: "token.json is missing; public connections stop",
       tokenActive: "carried on the current connection",
+      tokenValidBadge: "Valid token installed",
+      tokenValidNotice:
+        "A valid token.json is already installed (CF-Access-Client-Id and CF-Access-Client-Secret are both present); no need to enter it again.",
+      tokenValidActive: " The current connection carries this token.",
+      tokenValidLocal: " The current Room URL is local, so Cloudflare Access is not needed.",
+      tokenInvalidNotice: "token.json exists but is not usable: malformed JSON or a missing key.",
+      tokenReplace: "Replace token",
+      tokenCollapse: "Collapse",
+      tokenStateValid: "valid",
+      tokenStateInvalid: "invalid",
       advanced: "Advanced",
       advancedHint: "Limits and defaults. The defaults are fine for most deployments.",
       policy: "Session creation",
@@ -129,7 +141,9 @@ window.__ModuleLoader__.load({
       connection: "连接",
       baseUrl: "Room 服务地址",
       baseUrlHint:
-        "例如 http://127.0.0.1:8787。插件会在当前 profile 数据目录中维护自己的 Ed25519 密钥。",
+        "选项来自插件 config.yml 中的 roomBaseUrls；内置列表包含公网地址和本地地址。插件会在当前 profile 数据目录中维护自己的 Ed25519 密钥。",
+      baseUrlLocal: "本地",
+      baseUrlPublic: "公网",
       forwarding: "群组到会话的转发",
       forwardingHint:
         "每行对应一个 Room 群组。该群的消息会转发进绑定的 DSH 会话，回复会回到同一个 Room 话题。",
@@ -203,6 +217,16 @@ window.__ModuleLoader__.load({
       tokenConfigured: "token.json 已存在",
       tokenMissing: "缺少 token.json，公网连接会停止",
       tokenActive: "当前连接已携带",
+      tokenValidBadge: "已配置有效密钥",
+      tokenValidNotice:
+        "已检测到合法的 token.json（CF-Access-Client-Id 与 CF-Access-Client-Secret 均已配置），无需重复填写。",
+      tokenValidActive: "当前公网连接已携带该令牌。",
+      tokenValidLocal: "当前 Room 地址是本机地址，不需要 Cloudflare Access。",
+      tokenInvalidNotice: "token.json 已存在但不可用：JSON 格式错误或缺少密钥。",
+      tokenReplace: "更换 Token",
+      tokenCollapse: "收起",
+      tokenStateValid: "有效",
+      tokenStateInvalid: "无效",
       advanced: "高级",
       advancedHint: "限额与默认值；大多数部署保持默认即可。",
       policy: "会话创建策略",
@@ -223,6 +247,18 @@ window.__ModuleLoader__.load({
 
     function arrayValue(value) {
       return Array.isArray(value) ? value : [];
+    }
+
+    function isLocalUrl(value) {
+      try {
+        const hostname = new URL(value).hostname.toLowerCase();
+        if (hostname === "localhost" || hostname === "::1" || hostname === "[::1]") return true;
+        if (hostname === "127.0.0.1" || hostname.startsWith("127.")) return true;
+        if (hostname.endsWith(".localhost")) return true;
+        return false;
+      } catch {
+        return false;
+      }
     }
 
     function rowKey(row, index) {
@@ -246,6 +282,7 @@ window.__ModuleLoader__.load({
       const [busy, setBusy] = React.useState(false);
       const [token, setToken] = React.useState({ clientId: "", clientSecret: "" });
       const [tokenBusy, setTokenBusy] = React.useState(false);
+      const [tokenExpanded, setTokenExpanded] = React.useState(false);
       const [tokenNotice, setTokenNotice] = React.useState("");
       const [runtime, setRuntime] = React.useState(null);
       const [runtimeError, setRuntimeError] = React.useState("");
@@ -299,6 +336,9 @@ window.__ModuleLoader__.load({
             const payload = await response.json();
             if (!active) return;
             setRuntime(payload && payload.state ? payload.state : null);
+            if (payload && payload.state && payload.state.access) {
+              setMeta((current) => ({ ...current, access: payload.state.access }));
+            }
             setRuntimeError("");
           } catch (cause) {
             if (active) {
@@ -360,6 +400,12 @@ window.__ModuleLoader__.load({
       const selectedWorkspace = workspaceItems.find(
         (workspace) => workspace.workspaceId === selectedWorkspaceId,
       );
+      const baseUrlOptions = [];
+      for (const value of [...arrayValue(settings.roomBaseUrls), settings.roomBaseUrl]) {
+        if (typeof value === "string" && value && !baseUrlOptions.includes(value)) {
+          baseUrlOptions.push(value);
+        }
+      }
       const setField = (field, value) =>
         setSettings((current) => ({ ...current, [field]: value }));
       const updateRow = (index, field, value) => {
@@ -465,6 +511,7 @@ window.__ModuleLoader__.load({
           setToken({ clientId: "", clientSecret: "" });
           setTokenNotice(t("tokenSaved"));
           setMeta((current) => ({ ...current, access: payload.access || current.access }));
+          setTokenExpanded(false);
         } catch (cause) {
           setError(cause && cause.message ? String(cause.message) : t("saveFailed"));
         } finally {
@@ -574,6 +621,7 @@ window.__ModuleLoader__.load({
         ),
       );
       const access = meta.access || {};
+      const tokenValid = Boolean(access.tokenFileValid);
       const runtimeLine = runtimeError
         ? `${t("runtimeUnavailable")} (${runtimeError})`
         : runtime
@@ -610,12 +658,24 @@ window.__ModuleLoader__.load({
           field(
             t("baseUrl"),
             t("baseUrlHint"),
-            h("input", {
-              style: inputStyle,
-              value: settings.roomBaseUrl,
-              disabled: !writable,
-              onChange: (event) => setField("roomBaseUrl", event.target.value),
-            }),
+            h(
+              "select",
+              {
+                style: { ...inputStyle, appearance: "auto" },
+                value: settings.roomBaseUrl,
+                disabled: !writable,
+                onChange: (event) => setField("roomBaseUrl", event.target.value),
+              },
+              baseUrlOptions.length === 0
+                ? h("option", { value: "" }, "—")
+                : baseUrlOptions.map((url) =>
+                    h(
+                      "option",
+                      { key: url, value: url },
+                      `${url} (${isLocalUrl(url) ? t("baseUrlLocal") : t("baseUrlPublic")})`,
+                    ),
+                  ),
+            ),
           ),
           field(
             t("defaultWorkspace"),
@@ -680,44 +740,137 @@ window.__ModuleLoader__.load({
         h(
           "section",
           { style: cardStyle },
-          h("h3", { style: { margin: "0 0 6px", fontSize: 14 } }, t("access")),
+          h(
+            "h3",
+            {
+              style: {
+                margin: "0 0 6px",
+                fontSize: 14,
+                display: "flex",
+                alignItems: "center",
+                gap: 8,
+              },
+            },
+            t("access"),
+            tokenValid
+              ? h(
+                  "span",
+                  {
+                    style: {
+                      fontSize: 11,
+                      padding: "2px 8px",
+                      borderRadius: 999,
+                      color: "#30a46c",
+                      border: "1px solid color-mix(in srgb, #30a46c 45%, transparent)",
+                      background: "color-mix(in srgb, #30a46c 12%, transparent)",
+                    },
+                  },
+                  t("tokenValidBadge"),
+                )
+              : null,
+          ),
           h("p", { style: { margin: "0 0 10px", fontSize: 12, opacity: 0.62, lineHeight: 1.5 } }, t("accessHint")),
           h(
             "p",
             { style: { margin: "0 0 10px", fontSize: 12, opacity: 0.8 } },
             `${t("tokenFile")}: ${access.tokenFile || "—"} · ${
-              access.tokenFileExists ? t("tokenConfigured") : t("tokenMissing")
-            }${access.configured ? ` · ${t("tokenActive")}` : ""}${access.error ? ` · ${access.error}` : ""}`,
+              tokenValid
+                ? t("tokenStateValid")
+                : access.tokenFileExists
+                  ? t("tokenStateInvalid")
+                  : t("tokenMissing")
+            }${access.active ? ` · ${t("tokenActive")}` : ""}${access.error ? ` · ${access.error}` : ""}`,
           ),
-          field(
-            t("tokenId"),
-            null,
-            h("input", {
-              style: inputStyle,
-              value: token.clientId,
-              autoComplete: "off",
-              disabled: tokenBusy,
-              onChange: (event) => setToken((current) => ({ ...current, clientId: event.target.value })),
-            }),
-          ),
-          field(
-            t("tokenSecret"),
-            null,
-            h("input", {
-              style: inputStyle,
-              type: "password",
-              value: token.clientSecret,
-              autoComplete: "new-password",
-              disabled: tokenBusy,
-              onChange: (event) => setToken((current) => ({ ...current, clientSecret: event.target.value })),
-            }),
-          ),
-          h(
-            "button",
-            { type: "button", disabled: tokenBusy, onClick: () => void saveToken(), style: { ...buttonStyle(!tokenBusy), marginTop: 10 } },
-            tokenBusy ? t("saving") : t("tokenSave"),
-          ),
-          tokenNotice ? h("p", { style: { margin: "8px 0 0", fontSize: 12, color: "#30a46c" } }, tokenNotice) : null,
+          tokenNotice
+            ? h("p", { style: { margin: "0 0 10px", fontSize: 12, color: "#30a46c" } }, tokenNotice)
+            : null,
+          tokenValid && !tokenExpanded
+            ? h(
+                "div",
+                null,
+                h(
+                  "p",
+                  { style: { margin: "0 0 10px", fontSize: 12, color: "#30a46c", lineHeight: 1.5 } },
+                  `${t("tokenValidNotice")}${
+                    access.publicTarget
+                      ? access.active
+                        ? t("tokenValidActive")
+                        : ""
+                      : t("tokenValidLocal")
+                  }`,
+                ),
+                h(
+                  "button",
+                  {
+                    type: "button",
+                    onClick: () => setTokenExpanded(true),
+                    style: { ...buttonStyle(true), marginTop: 2 },
+                  },
+                  t("tokenReplace"),
+                ),
+              )
+            : h(
+                "div",
+                null,
+                !tokenValid && access.tokenFileExists
+                  ? h(
+                      "p",
+                      { style: { margin: "0 0 10px", fontSize: 12, color: "#e5484d", lineHeight: 1.5 } },
+                      `${t("tokenInvalidNotice")}${
+                        access.tokenFileError ? ` ${access.tokenFileError}` : ""
+                      }`,
+                    )
+                  : null,
+                field(
+                  t("tokenId"),
+                  null,
+                  h("input", {
+                    style: inputStyle,
+                    value: token.clientId,
+                    autoComplete: "off",
+                    disabled: tokenBusy,
+                    onChange: (event) => setToken((current) => ({ ...current, clientId: event.target.value })),
+                  }),
+                ),
+                field(
+                  t("tokenSecret"),
+                  null,
+                  h("input", {
+                    style: inputStyle,
+                    type: "password",
+                    value: token.clientSecret,
+                    autoComplete: "new-password",
+                    disabled: tokenBusy,
+                    onChange: (event) => setToken((current) => ({ ...current, clientSecret: event.target.value })),
+                  }),
+                ),
+                h(
+                  "div",
+                  { style: { display: "flex", gap: 8, marginTop: 10 } },
+                  h(
+                    "button",
+                    {
+                      type: "button",
+                      disabled: tokenBusy,
+                      onClick: () => void saveToken(),
+                      style: buttonStyle(!tokenBusy),
+                    },
+                    tokenBusy ? t("saving") : t("tokenSave"),
+                  ),
+                  tokenValid
+                    ? h(
+                        "button",
+                        {
+                          type: "button",
+                          disabled: tokenBusy,
+                          onClick: () => setTokenExpanded(false),
+                          style: buttonStyle(!tokenBusy),
+                        },
+                        t("tokenCollapse"),
+                      )
+                    : null,
+                ),
+              ),
         ),
         h(
           "section",

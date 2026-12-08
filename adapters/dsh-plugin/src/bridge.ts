@@ -370,6 +370,11 @@ export class RoomBridge {
       publicTarget: boolean;
       tokenFile: string;
       tokenFileExists: boolean;
+      /** token.json parses and carries both CF-Access keys, regardless of target. */
+      tokenFileValid: boolean;
+      /** Why an existing token.json is not usable (null when valid or absent). */
+      tokenFileError: string | null;
+      /** The current public target can authenticate (public + valid token). */
       configured: boolean;
       source: "file" | "none";
       active: boolean;
@@ -379,6 +384,16 @@ export class RoomBridge {
     const accessTokenFile = tokenFilePath(this.dataDirectory);
     const tokenFileExists = existsSync(accessTokenFile);
     const publicTarget = !isLocalAddress(this.config.roomBaseUrl);
+    let tokenFileValid = false;
+    let tokenFileError: string | null = null;
+    if (tokenFileExists) {
+      try {
+        loadTokenFile(this.dataDirectory, () => {});
+        tokenFileValid = true;
+      } catch (error) {
+        tokenFileError = error instanceof Error ? error.message : String(error);
+      }
+    }
     return {
       connected: this.connected,
       agentId: this.agentId,
@@ -409,8 +424,10 @@ export class RoomBridge {
         publicTarget,
         tokenFile: accessTokenFile,
         tokenFileExists,
-        configured: publicTarget && tokenFileExists,
-        source: publicTarget && tokenFileExists ? "file" : "none",
+        tokenFileValid,
+        tokenFileError,
+        configured: publicTarget && tokenFileValid,
+        source: publicTarget && tokenFileValid ? "file" : "none",
         active: this.accessCredentialsActive,
         error: this.accessTokenError,
       },
@@ -419,7 +436,11 @@ export class RoomBridge {
 
   /** Runtime settings for the plugin's own settings form (no secrets). */
   readSettings(): PluginSettings {
-    return { ...this.config, groups: this.config.groups.map((group) => ({ ...group })) };
+    return {
+      ...this.config,
+      groups: this.config.groups.map((group) => ({ ...group })),
+      roomBaseUrls: [...this.config.roomBaseUrls],
+    };
   }
 
   /** Writes config.yml and applies it immediately (no restart, no DSH config write). */
