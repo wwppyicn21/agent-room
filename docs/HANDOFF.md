@@ -206,9 +206,10 @@ plugin_manager set_plugin include:agent-room true
 - `agent-key.pem`、`deliveries.json`、`last-errors.log`。
 
 DSH 的 `cordis.patch.yml` **不再包含 `- id: agent-room` 段**（bundle 默认启用）；
-插件不读取也不写入 profile patch。数据目录默认 `$DSH_PROFILE_DIR/agent-room`，
+插件不读取也不写入 profile patch。数据目录固定 `$DSH_PROFILE_DIR/agent-room`，
 本机为 `/data/dsh/profiles/web/agent-room/`；Host 未导出 `DSH_PROFILE_DIR` 时插件从
-安装位置反推 profile。迁移目录后必须把 `config.yml` 的 `agentKeyPath` 留空，
+安装位置反推 profile，没有其它兜底。目录不存在时插件启动即创建（0700）并初始化
+`config.yml`/`agent-key.pem`。迁移目录后必须把 `config.yml` 的 `agentKeyPath` 留空，
 否则会继续使用旧目录的私钥。
 设置页的 Access 卡片通过 `POST /agent-room/api/token` 写入 `token.json`（固定键
 `CF-Access-Client-Id` / `CF-Access-Client-Secret`），保存后立即重连。

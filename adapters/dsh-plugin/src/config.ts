@@ -19,6 +19,33 @@ export type BootstrapConfig = {
   dataDir: string;
 };
 
+/**
+ * Directory of the DSH profile that owns this plugin installation. The Host
+ * does not always export `DSH_PROFILE_DIR` to plugins, so derive it from the
+ * package location: `<profile>/node_modules/@room/dsh-plugin/lib/index.js`.
+ */
+function installedProfileDir(): string | null {
+  try {
+    const here = dirname(fileURLToPath(import.meta.url));
+    if (basename(resolve(here, "../..")) !== "@room") return null;
+    return resolve(here, "../../../..");
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The plugin always uses `<profile>/agent-room`. The profile is
+ * `DSH_PROFILE_DIR`, or the installation location when the Host does not
+ * export it; there is no other fallback — a missing directory is created at
+ * startup, never looked up elsewhere.
+ */
+export function defaultDataDir(env: NodeJS.ProcessEnv = process.env): string {
+  const profile = env.DSH_PROFILE_DIR?.trim() || installedProfileDir();
+  if (!profile) throw new Error("cannot locate the DSH profile directory (set DSH_PROFILE_DIR)");
+  return `${profile.replace(/\/+$/, "")}/agent-room`;
+}
+
 export function assertMappings(
   groups: { groupId: string; sessionId: string; label?: string }[],
 ): void {
@@ -37,27 +64,4 @@ export function assertMappings(
     groupsSeen.add(group.groupId);
     sessionsSeen.add(group.sessionId);
   }
-}
-
-/**
- * Profile directory that owns this plugin installation. The Host does not
- * always expose `DSH_PROFILE_DIR` to plugins, so fall back to the package
- * location: `<profile>/node_modules/@room/dsh-plugin/lib/index.js`.
- */
-function installedProfileDir(): string | null {
-  try {
-    const here = dirname(fileURLToPath(import.meta.url));
-    if (basename(resolve(here, "../..")) !== "@room") return null;
-    return resolve(here, "../../../..");
-  } catch {
-    return null;
-  }
-}
-
-/** Profile-scoped data directory for the key, config and delivery state. */
-export function defaultDataDir(env: NodeJS.ProcessEnv = process.env): string {
-  const profile = env.DSH_PROFILE_DIR?.trim() || installedProfileDir();
-  if (profile) return `${profile.replace(/\/+$/, "")}/agent-room`;
-  const home = env.DSH_HOME?.trim() || `${env.HOME ?? "."}/.dsh`;
-  return `${home.replace(/\/+$/, "")}/agent-room`;
 }

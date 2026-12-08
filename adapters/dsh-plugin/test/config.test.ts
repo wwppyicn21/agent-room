@@ -26,9 +26,10 @@ describe("DSH bootstrap config", () => {
     ).toThrow(/duplicate group/);
   });
 
-  it("resolves the data directory from the DSH environment", () => {
+  it("always resolves the data directory under the profile", () => {
     expect(defaultDataDir({ DSH_PROFILE_DIR: "/profile" } as never)).toBe("/profile/agent-room");
-    expect(defaultDataDir({ DSH_HOME: "/home/dsh" } as never)).toBe("/home/dsh/agent-room");
-    expect(defaultDataDir({ HOME: "/home/me" } as never)).toBe("/home/me/.dsh/agent-room");
+    expect(defaultDataDir({ DSH_PROFILE_DIR: "/profile/" } as never)).toBe("/profile/agent-room");
+    // No second fallback: outside an installation the profile must be explicit.
+    expect(() => defaultDataDir({ HOME: "/home/me" } as never)).toThrow(/DSH_PROFILE_DIR/);
   });
 });

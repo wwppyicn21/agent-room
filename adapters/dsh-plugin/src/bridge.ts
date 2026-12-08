@@ -1,5 +1,12 @@
 import { randomUUID } from "node:crypto";
-import { appendFileSync, chmodSync, existsSync, statSync, writeFileSync } from "node:fs";
+import {
+  appendFileSync,
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import {
   AgentClient,
@@ -466,6 +473,7 @@ export class RoomBridge {
       this.logger.info("agent-room: plugin disabled by DSH bootstrap configuration");
       return;
     }
+    this.initializeDataDirectory();
     this.loadOwnConfiguration();
     assertMappings(this.config.groups);
     await this.store.load();
@@ -510,6 +518,14 @@ export class RoomBridge {
     this.connectLoop();
     this.configTimer = setInterval(() => this.refreshConfig(), 1_000);
     this.configTimer.unref?.();
+  }
+
+  /** Create the plugin data directory the first time, never search elsewhere. */
+  private initializeDataDirectory(): void {
+    if (existsSync(this.dataDir)) return;
+    mkdirSync(this.dataDir, { recursive: true, mode: 0o700 });
+    chmodSync(this.dataDir, 0o700);
+    this.logger.info(`agent-room: initialized data directory ${this.dataDir}`);
   }
 
   /** Load config.yml into `this.config`, creating it with the bootstrapped values. */

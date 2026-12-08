@@ -1516,3 +1516,11 @@ supported`；profile 本身带 `yaml`，插件 `dependencies` 也声明了 `yaml
 - 实测：`connected: true`、5 条映射、`/data/dsh/profiles/web/agent-room/config.yml`；
   消息往返 seq 63→64 回复 `MIGRATED`。
 - 测试 plugin `9 files / 117 tests`、全仓 `58 files / 385 tests`；版本 0.1.11。
+
+## 2026-12-08：数据目录固定为 `<profile>/agent-room`，缺失即初始化（0.1.12）
+
+- `defaultDataDir` 去掉 `DSH_HOME`/`HOME` 逐级兜底：默认固定 `$DSH_PROFILE_DIR/agent-room`，
+  Host 未导出时从安装位置反推 profile；两者都得不到时直接报错，不再悄悄落到 `~/.dsh`。
+- 新增 `initializeDataDirectory()`：启动时若目录不存在则 `mkdir 0700`（并 chmod），
+  日志输出 `initialized data directory <path>`；`config.yml`、`agent-key.pem` 照常初始化。
+- 测试：新增“缺失目录会被初始化”用例；plugin `9 files / 118 tests`，全仓 `385 tests`。

@@ -27,10 +27,10 @@ pnpm --filter @room/dsh-plugin build
 
 - `enabled`：插件是否加载运行（DSH bundle 级开关）；
 - `dataDir`：可选的引导目录，决定 `config.yml`、`token.json`、`deliveries.json`、
-  `agent-key.pem` 放在哪里（默认 `$DSH_PROFILE_DIR/agent-room`；DSH Desktop 的
-  Windows 安装通常是 `dsh\data\dsh\agent-room\`）。Host 没有把 `DSH_PROFILE_DIR`
-  传给插件时，插件从自身安装位置 `<profile>/node_modules/@room/dsh-plugin` 反推
-  profile 目录，因此默认值始终落在**安装该插件的 profile** 下。
+  `agent-key.pem` 放在哪里。默认固定为 **`$DSH_PROFILE_DIR/agent-room`**（DSH Desktop 的
+  Windows 安装通常是 `dsh\data\dsh\agent-room\`）；Host 没有导出 `DSH_PROFILE_DIR`
+  时从安装位置 `<profile>/node_modules/@room/dsh-plugin` 反推 profile，**没有第三个兜底**。
+  目录不存在时启动即初始化：创建目录（0700）并生成 `config.yml`、`agent-key.pem`。
 - **patch 里不需要任何运行配置**：bundle 默认 `enabled: true`，不写 `dataDir` 即使用
   上述 profile 目录；迁移过数据目录的安装要确认 `config.yml` 里的 `agentKeyPath`
   为空（或指向新目录），否则插件会继续读旧目录的私钥。

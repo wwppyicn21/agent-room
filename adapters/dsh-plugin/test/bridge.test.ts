@@ -1,5 +1,6 @@
 import {
   chmodSync,
+  existsSync,
   mkdtempSync,
   readFileSync,
   statSync,
@@ -590,6 +591,22 @@ describe("DSH plugin bridge", () => {
     }
     expect(harness.bridge.snapshot().access.tokenFileExists).toBe(true);
     expect(() => harness.bridge.saveAccessToken("id.access", " ")).toThrow(/required/);
+    await harness.bridge.stop();
+  });
+
+  it("initializes a missing data directory instead of searching for one", async () => {
+    const temp = mkdtempSync(join(tmpdir(), "room-dsh-init-"));
+    const dataDir = join(temp, "agent-room");
+    const harness = makeHarness([], { temp: dataDir, extraConfig: { agentKeyPath: "" } });
+    await harness.bridge.start();
+    await waitFor(() => harness.client.connected);
+    expect(existsSync(dataDir)).toBe(true);
+    expect(existsSync(join(dataDir, "config.yml"))).toBe(true);
+    expect(existsSync(join(dataDir, "agent-key.pem"))).toBe(true);
+    if (process.platform !== "win32") {
+      expect(statSync(dataDir).mode & 0o777).toBe(0o700);
+      expect(statSync(join(dataDir, "agent-key.pem")).mode & 0o777).toBe(0o600);
+    }
     await harness.bridge.stop();
   });
 
