@@ -1,6 +1,6 @@
 {
   "name": "@room/dsh-plugin",
-  "version": "0.1.6",
+  "version": "0.1.7",
   "private": true,
   "description": "Agent Room DSH plugin: bridge Room groups to explicitly mapped DSH sessions",
   "type": "module",

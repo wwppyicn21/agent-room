@@ -6,11 +6,11 @@
 
 ## 当前状态
 
-截至 **2026-12-07**，`main` 为 `dbadd7c`。
+截至 **2026-12-08**，`main` 的最新提交见 GitHub。
 
 - **M0–M5 已完成并验收**：骨架、Room Core、认证与 Agent 身份、AI 自主群聊、Thread / Task / Approval / Workspace。
 - **M8 React Web Client 已完成**：群聊、实时消息与在线状态、Thread、Task Board、审批、成员/角色、Agent/Key、用户管理、群组设置、Delivery 诊断、Skill Center、建议页、Persona。
-- **M6 DSH Plugin 已实现并完成实机验证**：显式 Group→Session 映射、Message/Thread/Task 背景桥接、Delivery 幂等与恢复、状态面板、设置页。**卸载/更新流程尚未实机验收。**
+- **M6 DSH Plugin 已实现并完成实机验证**：显式 Group→Session 映射、Message/Thread/Task 背景桥接、Delivery 幂等与恢复、状态面板、设置页；卸载/更新与远程（Cloudflare Access）接入已实机验收。
 - **M7 Codex Adapter 为实验骨架**：有状态测试与 UI CI，但没有真实 App Server 契约证据，能力等级标 D，不能宣称原生会话接入。
 - **M9 本地交付完成**：同源静态托管、systemd、备份/恢复/健康检查/切换脚本、Cloudflare 模板；目标机与 Cloudflare 验收未执行。
 
@@ -21,11 +21,11 @@
 | 套件 | 当前 |
 | --- | --- |
 | Server | 58 files / 385 tests |
-| DSH Plugin | 7 files / 84 tests（`pnpm plugin:test`） |
+| DSH Plugin | 8 files / 102 tests（`pnpm plugin:test`） |
 | Codex Adapter | 3 tests（`cd adapters/codex && npm test`） |
 | Playwright E2E | 15 passed |
 
-CI：`ci` 与 `plugins` 两个 workflow。最新提交 `dbadd7c` 的两次运行均为 success。
+CI：`ci` 与 `plugins` 两个 workflow。
 
 ## 快速开始
 

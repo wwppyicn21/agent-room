@@ -1429,3 +1429,24 @@ M6 卸载/更新验收、M7、M9。
   `connected`、同 agentId/指纹、deliveries 不变。
 - 服务端保持开发模式（`AUTH_MODE=dev`、`/tmp/agent-room-live/room.db`），公网浏览器测试需在 Web 端
   dev 登录填 `owner@example.com`（dev 库已 seed）。
+
+## 远程 DSH 接入公网 Room 的集成修复（2026-12-08）
+
+另一位 DSH Desktop（Windows）通过 Access Service Token 连接 `room.</domain>` 时发现两个缺陷，
+报告见 [`DSH_REMOTE_ACCESS_REPORT.md`](DSH_REMOTE_ACCESS_REPORT.md)：
+
+1. **WS 握手不带 Access 头**（P0）：Access 保护 `/api/v1/agent/connect` 的 Upgrade，插件此前只给
+   HTTP 加头，表现为 `websocket error` / close 1006。`trackedWebSocket(access)` 现在把
+   `CF-Access-Client-Id/Secret` 作为 `init.headers` 传给原生 WebSocket（Node 22+ 支持），
+   未配置 Access 时行为不变。
+2. **volatile 未解包**（P1）：`sessionCreationPolicy` / `autoMapNewGroups` 是 `.volatile()` 访问器，
+   旧代码直接比较对象，导致自动建会话永远 `never`、`autoMapNewGroups: false` 也等于开。
+   `resolvePluginConfig()` 统一 `unwrap()`。
+
+顺带修复（同报告 P2）：WS close code / fetch cause 进入 `lastError` 并追加到
+`<dataDir>/last-errors.log`；`/agent-room/api/state` 回显解析后的 `policy` 与 `access`
+（`configured/source/active`）；Windows 跳过 token 文件 mode 告警；README/插件文档与
+`docs/WINDOWS_PREREQ.md` 同步。
+
+测试：插件 8 files / 102（新增 WS 头、state 回显、volatile 访问器与 accessSource 用例）；
+全量 58 files / 385；lint/typecheck/format 通过。插件 `0.1.7`，已热重装，`connected`。

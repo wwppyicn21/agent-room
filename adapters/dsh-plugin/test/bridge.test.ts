@@ -412,6 +412,75 @@ describe("DSH plugin bridge", () => {
     expect(headers["CF-Access-Client-Secret"]).toBe("cfast_secret");
   });
 
+  it("sends Cloudflare Access headers on the WebSocket handshake", () => {
+    const captured: unknown[] = [];
+    const original = globalThis.WebSocket;
+    class FakeSocket {
+      constructor(_url: string, init?: unknown) {
+        captured.push(init);
+      }
+      addEventListener(): void {}
+      removeEventListener(): void {}
+      close(): void {}
+    }
+    (globalThis as { WebSocket?: unknown }).WebSocket = FakeSocket;
+    try {
+      const harness = makeHarness([]);
+      const bridge = harness.bridge as unknown as {
+        trackedWebSocket(access?: { clientId: string; clientSecret: string }): new (
+          url: string,
+        ) => unknown;
+      };
+      const withAccess = bridge.trackedWebSocket({
+        clientId: "abc.access",
+        clientSecret: "cfast_secret",
+      });
+      new withAccess("wss://room.example.com/api/v1/agent/connect?ticket=t");
+      const withoutAccess = bridge.trackedWebSocket();
+      new withoutAccess("wss://room.example.com/api/v1/agent/connect?ticket=t");
+    } finally {
+      (globalThis as { WebSocket?: unknown }).WebSocket = original;
+    }
+    expect(captured[0]).toEqual({
+      headers: {
+        "CF-Access-Client-Id": "abc.access",
+        "CF-Access-Client-Secret": "cfast_secret",
+      },
+    });
+    expect(captured[1]).toBeUndefined();
+  });
+
+  it("reports the resolved policy and the Access credential state", async () => {
+    const harness = makeHarness([], {
+      sessionCreationPolicy: "explicit",
+      autoMapNewGroups: true,
+      defaultWorkspace: "/workspace",
+    });
+    const snapshot = harness.bridge.snapshot();
+    expect(snapshot.policy).toEqual({
+      sessionCreationPolicy: "explicit",
+      autoMapNewGroups: true,
+      defaultWorkspace: "/workspace",
+      defaultWorkspaceId: "",
+    });
+    expect(snapshot.access).toEqual({ configured: false, source: "none", active: false });
+
+    const temp = mkdtempSync(join(tmpdir(), "room-dsh-plugin-"));
+    const tokenFile = join(temp, "server-token.json");
+    writeFileSync(tokenFile, JSON.stringify({ id: "abc.access", token: "cfast_secret" }), {
+      mode: 0o600,
+    });
+    const withAccess = makeHarness([], { temp, accessTokenFile: tokenFile });
+    await withAccess.bridge.start();
+    await waitFor(() => withAccess.client.connected);
+    expect(withAccess.bridge.snapshot().access).toEqual({
+      configured: true,
+      source: "file",
+      active: true,
+    });
+    await withAccess.bridge.stop();
+  });
+
   it("prompts the explicitly mapped session and records completed delivery", async () => {
     const harness = makeHarness([{ groupId: "grp_a", sessionId: "ses_a", label: "Alpha" }]);
     await harness.bridge.start();

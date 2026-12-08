@@ -34,8 +34,9 @@ Room URL 变化时自动重连）。其余字段仍通过 profile patch / 配置
 当 `roomBaseUrl` 指向 Cloudflare Access 后面的域名（例如 `https://room.example.com`）时，
 服务端 `/api/v1/agent/*` 通常还要求 Access Service Token。此时把 Service Token 导出文件
 （`{"id":"….access","token":"cfast_…"}`，权限 0600）配置到 `accessTokenFile`，插件会给所有
-HTTP 调用附加 `CF-Access-Client-Id` / `CF-Access-Client-Secret`。WebSocket 走 ticket，不需要额外头。
-文件缺失或格式不对时只告警并继续（本机 Room Server 不需要 Access）。
+HTTP 调用附加 `CF-Access-Client-Id` / `CF-Access-Client-Secret`。Access 同样保护
+`/api/v1/agent/connect` 的 WebSocket Upgrade，所以插件也会在握手请求上带同一对头；
+只有本机 Room Server（127.0.0.1）不需要 Access。文件缺失或格式不对时只告警并继续。
 
 配置表单也可以手工填写 profile patch（`dsh.profile.bundles` 必须包含本 bundle），字段由
 `Config` schema 校验：

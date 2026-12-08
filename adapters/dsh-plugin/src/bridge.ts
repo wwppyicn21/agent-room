@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { appendFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   AgentClient,
@@ -20,7 +21,12 @@ import {
   defaultDataDir,
   resolvePluginConfig,
 } from "./config.js";
-import { loadAccessCredentials, withAccessCredentials } from "./access.js";
+import {
+  accessSource,
+  loadAccessCredentials,
+  withAccessCredentials,
+  type AccessCredentials,
+} from "./access.js";
 import { ensureAgentKey, publicKeyPem, type AgentKeyPair } from "./keys.js";
 import { DeliveryStore, isTerminalTurnState, type PendingTurnRecord } from "./store.js";
 
@@ -256,6 +262,7 @@ export class RoomBridge {
   private started = false;
   private stopped = false;
   private lastError: string | null = null;
+  private accessCredentialsActive = false;
   private reconnectAttempts = 0;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private disposeSessionEvents: (() => void) | void = undefined;
@@ -308,6 +315,15 @@ export class RoomBridge {
     }[];
     lastError: string | null;
     publicKey: string | null;
+    /** Resolved (not raw) switch values: accessors hide the real config otherwise. */
+    policy: {
+      sessionCreationPolicy: "never" | "explicit";
+      autoMapNewGroups: boolean;
+      defaultWorkspace: string;
+      defaultWorkspaceId: string;
+    };
+    /** Whether Access credentials are configured and were loaded for the last connect. */
+    access: { configured: boolean; source: "file" | "inline" | "none"; active: boolean };
   } {
     return {
       connected: this.connected,
@@ -327,6 +343,17 @@ export class RoomBridge {
         stale: Boolean(mapping.handoff),
       })),
       lastError: this.lastError,
+      policy: {
+        sessionCreationPolicy: this.config.sessionCreationPolicy,
+        autoMapNewGroups: this.config.autoMapNewGroups,
+        defaultWorkspace: this.config.defaultWorkspace,
+        defaultWorkspaceId: this.config.defaultWorkspaceId,
+      },
+      access: {
+        configured: accessSource(this.config) !== "none",
+        source: accessSource(this.config),
+        active: this.accessCredentialsActive,
+      },
     };
   }
 
@@ -478,9 +505,8 @@ export class RoomBridge {
     if (this.stopped) return;
     void this.connectOnce().catch((error) => {
       if (this.stopped) return;
-      this.lastError = errorText(error);
       this.connected = false;
-      this.logger.error(`agent-room: connect failed: ${this.lastError}`);
+      this.noteError(`connect failed: ${connectErrorText(error)}`, "error");
       this.scheduleReconnect();
     });
   }
@@ -522,34 +548,85 @@ export class RoomBridge {
       onRecover: (tasks) => this.handleRecover(tasks),
     };
     const access = loadAccessCredentials(this.config, (message) => this.logger.warn(message));
+    this.accessCredentialsActive = Boolean(access);
     if (access) {
       options.fetchImpl = withAccessCredentials(globalThis.fetch.bind(globalThis), access);
     }
     if (this.deps.createClient) return this.deps.createClient(options);
-    const WebSocketImpl = this.trackedWebSocket();
+    const WebSocketImpl = this.trackedWebSocket(access);
     return new AgentClient({ ...options, WebSocketImpl });
   }
 
   /** Wraps the host WebSocket so a dropped socket triggers reconnect. */
-  private trackedWebSocket(): new (url: string) => WebSocketLike {
-    const onClose = (): void => this.handleSocketClosed();
-    const Base = (globalThis as unknown as { WebSocket?: new (url: string) => WebSocketLike })
-      .WebSocket;
+  private trackedWebSocket(access?: AccessCredentials): new (url: string) => WebSocketLike {
+    const onClose = (message: string): void => this.handleSocketClosed(message);
+    const Base = (
+      globalThis as unknown as {
+        WebSocket?: new (
+          url: string,
+          init?: { headers?: Record<string, string> },
+        ) => WebSocketLike;
+      }
+    ).WebSocket;
     if (!Base) throw new Error("global WebSocket is unavailable in this DSH runtime");
+    // Cloudflare Access guards the WebSocket upgrade too, so the handshake must
+    // carry the service-token headers. Node's WebSocket forwards `init.headers`
+    // to the upgrade request; without it Access answers with the login page and
+    // the socket closes abnormally (1006).
+    const init = access
+      ? {
+          headers: {
+            "CF-Access-Client-Id": access.clientId,
+            "CF-Access-Client-Secret": access.clientSecret,
+          },
+        }
+      : undefined;
     return class TrackedSocket extends Base {
       constructor(url: string) {
-        super(url);
-        this.addEventListener("close", () => {
-          onClose();
+        super(url, init);
+        // WebSocketLike types the close listener without the event object;
+        // the runtime (undici) passes one, and its code is the diagnostic that
+        // distinguishes an Access-blocked upgrade (1006) from a clean close.
+        const socket = this as unknown as {
+          addEventListener(type: string, listener: (event: unknown) => void): void;
+        };
+        socket.addEventListener("close", (event) => {
+          const close = event as { code?: number; reason?: string };
+          const code = close?.code;
+          onClose(
+            code === undefined
+              ? "websocket closed without a close code"
+              : `websocket closed (code ${code}${close.reason ? `: ${close.reason}` : ""})`,
+          );
+        });
+        socket.addEventListener("error", () => {
+          onClose("websocket error (handshake or transport failure)");
         });
       }
     };
   }
 
-  private handleSocketClosed(): void {
+  private handleSocketClosed(message: string): void {
     this.connected = false;
-    this.logger.warn("agent-room: socket closed; reconnecting");
+    this.noteError(`${message}; reconnecting`, "warn");
     this.scheduleReconnect();
+  }
+
+  /** Records the last error, logs it, and keeps a bounded on-disk trail. */
+  private noteError(message: string, level: "warn" | "error"): void {
+    this.lastError = message;
+    if (level === "error") this.logger.error(`agent-room: ${message}`);
+    else this.logger.warn(`agent-room: ${message}`);
+    try {
+      const file = join(this.dataDirectory, "last-errors.log");
+      const line = `${new Date().toISOString()} ${message}\n`;
+      appendFileSync(file, line);
+      if (statSync(file).size > 256 * 1024) {
+        writeFileSync(file, line);
+      }
+    } catch {
+      // Diagnostics must never break the bridge.
+    }
   }
 
   private scheduleReconnect(): void {
@@ -2120,6 +2197,15 @@ function truncate(text: string, max: number): string {
 function isPermanentDeliveryError(error: unknown): boolean {
   const status = (error as { status?: unknown }).status;
   return status === 400 || status === 403 || status === 404 || status === 409;
+}
+
+/** Adds the transport cause (ENOTFOUND, ECONNREFUSED, CERT_*) to connect errors. */
+function connectErrorText(error: unknown): string {
+  const text = errorText(error);
+  const cause = (error as { cause?: { code?: string; message?: string } } | undefined)?.cause;
+  const detail = cause?.code ?? cause?.message;
+  if (!detail) return text;
+  return `${text} (${detail})`;
 }
 
 function errorText(error: unknown): string {

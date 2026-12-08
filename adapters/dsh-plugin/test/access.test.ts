@@ -2,7 +2,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { loadAccessCredentials, withAccessCredentials } from "../src/access.js";
+import { accessSource, loadAccessCredentials, withAccessCredentials } from "../src/access.js";
 
 function emptyConfig(): { accessTokenFile: string; accessClientId: string; accessClientSecret: string } {
   return { accessTokenFile: "", accessClientId: "", accessClientSecret: "" };
@@ -51,7 +51,15 @@ describe("loadAccessCredentials", () => {
     expect(warn).toHaveBeenCalledOnce();
   });
 
-  it("warns when the token file is readable by group or others", () => {
+  it("reports where the effective credentials come from", () => {
+    expect(accessSource(emptyConfig())).toBe("none");
+    expect(accessSource({ ...emptyConfig(), accessTokenFile: "/tmp/token.json" })).toBe("file");
+    expect(
+      accessSource({ ...emptyConfig(), accessClientId: "id", accessClientSecret: "secret" }),
+    ).toBe("inline");
+  });
+
+  it.skipIf(process.platform === "win32")("warns when the token file is readable by group or others", () => {
     const temp = mkdtempSync(join(tmpdir(), "room-access-"));
     const file = join(temp, "token.json");
     writeFileSync(file, JSON.stringify({ id: "a", token: "b" }), { mode: 0o644 });

@@ -48,11 +48,16 @@ export function loadAccessCredentials(
   if (tokenFile) {
     const path = expandHome(tokenFile, env);
     try {
-      const mode = statSync(path).mode & 0o777;
-      if ((mode & 0o077) !== 0) {
-        warn(
-          `agent-room: Access token file ${path} is accessible to group/others (mode ${mode.toString(8)}); chmod 600 it`,
-        );
+      // Windows reports synthesized 0666 modes for every file; there is no
+      // portable chmod there, so the POSIX check would only produce a warning
+      // on every start.
+      if (process.platform !== "win32") {
+        const mode = statSync(path).mode & 0o777;
+        if ((mode & 0o077) !== 0) {
+          warn(
+            `agent-room: Access token file ${path} is accessible to group/others (mode ${mode.toString(8)}); chmod 600 it`,
+          );
+        }
       }
       const parsed = JSON.parse(readFileSync(path, "utf8")) as Record<string, unknown>;
       const clientId = pick(parsed.id) || pick(parsed.clientId);
@@ -80,6 +85,13 @@ export function loadAccessCredentials(
     );
   }
   return undefined;
+}
+
+/** Where the effective Access credentials come from (for the state page). */
+export function accessSource(config: AccessConfigSource): "file" | "inline" | "none" {
+  if (config.accessTokenFile?.trim()) return "file";
+  if (config.accessClientId?.trim() && config.accessClientSecret?.trim()) return "inline";
+  return "none";
 }
 
 type FetchLike = typeof fetch;
