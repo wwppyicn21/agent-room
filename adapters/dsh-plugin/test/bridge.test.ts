@@ -99,8 +99,11 @@ class FakeClient implements RoomClientLike {
   }
   async setBinding(groupId: string, input: Record<string, unknown>): Promise<unknown> {
     this.bindings.push({ groupId, input });
+    const rejection = this.bindingRejections.get(groupId);
+    if (rejection) throw Object.assign(new Error("group not found"), { status: rejection });
     return input;
   }
+  bindingRejections = new Map<string, number>();
   usageCalls: { deliveryId: string; input: Record<string, unknown> }[] = [];
   async reportUsage(
     deliveryId: string,
@@ -184,7 +187,7 @@ interface Harness {
   prompts: { requestId: string; sessionId: string; content: { type: string; text: string }[] }[];
   injections: InjectedMessage[];
   cancels: { sessionId: string }[];
-  deliver: (event: AgentEvent) => Promise<void>;
+  deliver: (event: AgentEvent, deliveryId?: string) => Promise<void>;
   cancel: (command: {
     commandId: string;
     type: "task.cancel";
@@ -219,6 +222,8 @@ function makeHarness(
     sessionCreationPolicy?: "never" | "explicit";
     publicKey?: string;
     createSessionId?: string;
+    archivedSessionIds?: string[];
+    accessTokenFile?: string;
   } = {},
 ): Harness {
   const temp = options.temp ?? mkdtempSync(join(tmpdir(), "room-dsh-plugin-"));
@@ -257,6 +262,8 @@ function makeHarness(
     get: (service: string) => {
       if (service === "sessionController") return controller;
       if (service === "sessionQuery") return { readSession };
+      if (service === "workspaceRegistry")
+        return { archivedSessionIds: options.archivedSessionIds ?? [] };
       return undefined;
     },
     effect: () => {},
@@ -286,6 +293,7 @@ function makeHarness(
         ? {}
         : { sessionCreationPolicy: options.sessionCreationPolicy }),
       ...(options.publicKey === undefined ? {} : { publicKey: options.publicKey }),
+      ...(options.accessTokenFile === undefined ? {} : { accessTokenFile: options.accessTokenFile }),
     },
     {
       ctx,
@@ -310,8 +318,8 @@ function makeHarness(
     controller,
     publishedPublicKeys,
     temp,
-    deliver: async (event) => {
-      await onEvent()(event, { deliveryId: event.eventId, attempt: 1 });
+    deliver: async (event, deliveryId = event.eventId) => {
+      await onEvent()(event, { deliveryId, attempt: 1 });
     },
     cancel: async (command) => {
       if (!client.options?.onTaskCancel) throw new Error("onTaskCancel was not wired");
@@ -376,6 +384,34 @@ async function waitFor(check: () => boolean, timeoutMs = 10_000): Promise<void> 
 }
 
 describe("DSH plugin bridge", () => {
+  it("adds Cloudflare Access headers to the HTTP client when a token file is configured", async () => {
+    const temp = mkdtempSync(join(tmpdir(), "room-dsh-plugin-"));
+    const tokenFile = join(temp, "server-token.json");
+    writeFileSync(tokenFile, JSON.stringify({ id: "abc.access", token: "cfast_secret" }), {
+      mode: 0o600,
+    });
+    const calls: RequestInit[] = [];
+    const original = globalThis.fetch;
+    globalThis.fetch = (async (_input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
+      calls.push(init ?? {});
+      return new Response("{}", { status: 200 });
+    }) as typeof fetch;
+    try {
+      const harness = makeHarness([], { temp, accessTokenFile: tokenFile });
+      await harness.bridge.start();
+      await waitFor(() => harness.client.connected);
+      const fetchImpl = harness.client.options?.fetchImpl;
+      expect(typeof fetchImpl).toBe("function");
+      await fetchImpl!("https://room.example.com/api/v1/agent/groups");
+      await harness.bridge.stop();
+    } finally {
+      globalThis.fetch = original;
+    }
+    const headers = calls[0]?.headers as Record<string, string>;
+    expect(headers["CF-Access-Client-Id"]).toBe("abc.access");
+    expect(headers["CF-Access-Client-Secret"]).toBe("cfast_secret");
+  });
+
   it("prompts the explicitly mapped session and records completed delivery", async () => {
     const harness = makeHarness([{ groupId: "grp_a", sessionId: "ses_a", label: "Alpha" }]);
     await harness.bridge.start();
@@ -925,6 +961,67 @@ describe("DSH plugin bridge", () => {
     await harness.bridge.stop();
   });
 
+  it("reports a blocked turn as failed instead of dropping the message silently", async () => {
+    const harness = makeHarness([{ groupId: "grp_a", sessionId: "ses_a" }]);
+    await harness.bridge.start();
+    await waitFor(() => harness.client.connected);
+    // DSH rejects the pre-step of an archived Session: turn/start is followed by
+    // turn/end blocked without any step, so the Room message never runs.
+    await harness.deliver(messageEvent(), "evd_blocked");
+    startTurn(harness, "ses_a", "evd_1", 1);
+    harness.emit("ses_a", {
+      type: "turn/end",
+      data: { turn: 1, reason: { kind: "blocked" } },
+    });
+
+    await waitFor(() => harness.bridge.deliveryStore.state("evd_1") === "failed");
+    expect(harness.client.evidence).toContainEqual({
+      deliveryId: "evd_blocked",
+      evidence: "failed",
+    });
+    expect(harness.bridge.status().lastError).toContain("turn blocked");
+    expect(harness.client.sent).toHaveLength(0);
+    await harness.bridge.stop();
+  });
+
+  it("refuses to prompt an archived session instead of losing the message", async () => {
+    // DSH rejects the pre-step of an archived Session: the prompt is accepted
+    // and the claimed message is discarded, so the Room must never see it sent.
+    const harness = makeHarness([{ groupId: "grp_a", sessionId: "ses_a" }], {
+      archivedSessionIds: ["ses_a"],
+    });
+    await harness.bridge.start();
+    await waitFor(() => harness.client.connected);
+    await harness.deliver(messageEvent(), "evd_archived");
+
+    await waitFor(() => harness.bridge.deliveryStore.state("evd_1") === "failed");
+    expect(harness.prompts).toHaveLength(0);
+    expect(harness.client.evidence).toContainEqual({
+      deliveryId: "evd_archived",
+      evidence: "failed",
+    });
+    expect(harness.client.failCalls).toContainEqual({
+      deliveryId: "evd_1",
+      code: "session_archived",
+      message: expect.stringContaining("is archived in DSH"),
+      retryable: false,
+    });
+    expect(harness.bridge.status().lastError).toContain("is archived in DSH");
+    await harness.bridge.stop();
+  });
+
+  it("stops retrying a binding the Room rejected permanently", async () => {
+    const harness = makeHarness([{ groupId: "grp_a", sessionId: "ses_a" }]);
+    harness.client.bindingRejections.set("grp_a", 404);
+    await harness.bridge.start();
+    await waitFor(() => harness.client.connected);
+    // The config refresh runs every second; a deleted group must not be retried
+    // into a per-tick request storm.
+    await new Promise((resolve) => setTimeout(resolve, 1200));
+    expect(harness.client.bindings).toHaveLength(1);
+    await harness.bridge.stop();
+  });
+
   it("keeps two groups isolated on two sessions", async () => {
     const harness = makeHarness([
       { groupId: "grp_a", sessionId: "ses_a" },
@@ -1311,11 +1408,14 @@ describe("P0 turn isolation and reply ACK", () => {
       groupId: "grp_a",
       input: { sessionRef: "ses_a", deliveryMode: "native_push", independentSession: false },
     });
-    await harness.deliver(messageEvent({ groupId: "grp_a" }));
+    // The delivery id and the event id are different ids in production
+    // (`evd_…` vs `evt_…`); evidence must be keyed by the delivery id.
+    await harness.deliver(messageEvent({ groupId: "grp_a" }), "evd_delivery_1");
     expect(harness.client.evidence[0]).toMatchObject({
-      deliveryId: "evd_1",
+      deliveryId: "evd_delivery_1",
       evidence: "accepted",
     });
+    expect(harness.client.evidence.map((item) => item.deliveryId)).not.toContain("evd_1");
     expect(harness.client.evidence.map((item) => item.evidence)).not.toContain(
       "transcript_confirmed",
     );

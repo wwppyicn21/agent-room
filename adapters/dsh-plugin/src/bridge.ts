@@ -20,6 +20,7 @@ import {
   defaultDataDir,
   resolvePluginConfig,
 } from "./config.js";
+import { loadAccessCredentials, withAccessCredentials } from "./access.js";
 import { ensureAgentKey, publicKeyPem, type AgentKeyPair } from "./keys.js";
 import { DeliveryStore, isTerminalTurnState, type PendingTurnRecord } from "./store.js";
 
@@ -173,6 +174,15 @@ export interface SessionAgentLike {
 
 interface SessionQueryLike {
   readSession(sessionId: string): unknown;
+}
+
+/**
+ * The subset of the public DSH workspace registry used to refuse prompts to an
+ * archived Session: DSH rejects the pre-step of such a turn, which silently
+ * discards the claimed Room message.
+ */
+interface WorkspaceRegistryLike {
+  readonly archivedSessionIds: readonly string[];
 }
 
 export interface BridgeStatus {
@@ -511,6 +521,10 @@ export class RoomBridge {
       onTaskCancel: (command) => this.handleTaskCancel(command),
       onRecover: (tasks) => this.handleRecover(tasks),
     };
+    const access = loadAccessCredentials(this.config, (message) => this.logger.warn(message));
+    if (access) {
+      options.fetchImpl = withAccessCredentials(globalThis.fetch.bind(globalThis), access);
+    }
     if (this.deps.createClient) return this.deps.createClient(options);
     const WebSocketImpl = this.trackedWebSocket();
     return new AgentClient({ ...options, WebSocketImpl });
@@ -632,6 +646,16 @@ export class RoomBridge {
       });
       this.reportedBindings.add(key);
     } catch (error) {
+      // A deleted Group can never accept a binding again: retrying it every
+      // config tick would hammer the Room server forever, so stop after the
+      // first permanent rejection and keep retrying only transient ones.
+      if (isPermanentDeliveryError(error)) {
+        this.reportedBindings.add(key);
+        this.logger.warn(
+          `agent-room: group ${mapping.groupId} rejected its binding permanently: ${errorText(error)}`,
+        );
+        return;
+      }
       this.logger.warn(
         `agent-room: cannot report binding for ${mapping.groupId}: ${errorText(error)}`,
       );
@@ -811,9 +835,14 @@ export class RoomBridge {
     code: string,
     reason: string,
     retryable: boolean,
+    deliveryId?: string,
   ): Promise<void> {
     this.lastError = reason;
     this.logger.error(`agent-room: delivery ${event.eventId} failed: ${reason}`);
+    // Evidence is the only durable "consumed but never answered" signal: by the
+    // time a turn fails the delivery is already acked, and an acked delivery
+    // cannot be marked failed anymore.
+    if (!retryable && deliveryId) await this.reportEvidence(deliveryId, "failed", reason);
     try {
       await this.client?.failDelivery?.(event.eventId, { code, message: reason, retryable });
     } catch (error) {
@@ -1137,7 +1166,7 @@ export class RoomBridge {
         mapping = await this.ensureMapping(groupId);
       } catch (error) {
         const reason = `cannot create a session for group ${groupId}: ${errorText(error)}`;
-        await this.reportFailure(event, "session_create_failed", reason, true);
+        await this.reportFailure(event, "session_create_failed", reason, true, deliveryId);
         return;
       }
       if (!mapping) {
@@ -1146,6 +1175,7 @@ export class RoomBridge {
           "no_mapping",
           `no session mapping for group ${groupId}`,
           false,
+          deliveryId,
         );
         return;
       }
@@ -1156,7 +1186,7 @@ export class RoomBridge {
       const reason = `session ${mapping.sessionId} is unavailable: ${errorText(error)}`;
       const recovered = await this.recoverMapping(mapping, reason);
       if (!recovered) {
-        await this.reportFailure(event, "session_unavailable", reason, false);
+        await this.reportFailure(event, "session_unavailable", reason, false, deliveryId);
         return;
       }
       mapping = recovered;
@@ -1168,7 +1198,20 @@ export class RoomBridge {
         "controller_unavailable",
         "sessionController service is unavailable",
         true,
+        deliveryId,
       );
+      return;
+    }
+    // DSH's session controller rejects the pre-step of an archived Session, so a
+    // prompt to one is accepted and then dropped: the claimed message is
+    // discarded and the turn ends `blocked` without any reply. Refuse it here
+    // instead, so the Room sees a failed delivery with an actionable reason.
+    const workspaceRegistry = this.deps.ctx.get("workspaceRegistry") as
+      | WorkspaceRegistryLike
+      | undefined;
+    if (workspaceRegistry?.archivedSessionIds.includes(mapping.sessionId)) {
+      const reason = `session ${mapping.sessionId} is archived in DSH; unarchive it or rebind the group`;
+      await this.reportFailure(event, "session_archived", reason, false, deliveryId);
       return;
     }
     // A persisted Session is cold at process start. Prompting without resuming
@@ -1179,13 +1222,13 @@ export class RoomBridge {
         const resolved = await controller.resolveAgent(mapping.sessionId);
         if (resolved.error) {
           const reason = `session ${mapping.sessionId} agent is unavailable: ${JSON.stringify(resolved.error)}`;
-          await this.reportFailure(event, "agent_unavailable", reason, false);
+          await this.reportFailure(event, "agent_unavailable", reason, false, deliveryId);
           return;
         }
         sessionAgent = resolved.agent;
       } catch (error) {
         const reason = `session ${mapping.sessionId} agent failed to resume: ${errorText(error)}`;
-        await this.reportFailure(event, "agent_resume_failed", reason, true);
+        await this.reportFailure(event, "agent_resume_failed", reason, true, deliveryId);
         return;
       }
     }
@@ -1222,6 +1265,7 @@ export class RoomBridge {
             "reply_delivery_failed",
             `reply pending: ${errorText(error)}`,
             !isPermanentDeliveryError(error),
+            deliveryId,
           );
         }
         return;
@@ -1336,16 +1380,23 @@ export class RoomBridge {
           });
         }
       }
-      await this.reportEvidence(event.eventId, "accepted");
+      // Evidence is keyed by delivery id (`evd_…`), never by event id.
+      await this.reportEvidence(deliveryId, "accepted");
       if (await this.transcriptHasPrompt(mapping.sessionId, requestId)) {
-        await this.reportEvidence(event.eventId, "transcript_confirmed");
+        await this.reportEvidence(deliveryId, "transcript_confirmed");
       }
       await this.store.markCompleted(event.eventId);
     } catch (error) {
       const reason = errorText(error);
       this.removePending(mapping.sessionId, event.eventId);
       await this.store.updateTurn(event.eventId, { state: "failed", error: reason });
-      await this.reportFailure(event, "prompt_failed", reason, !isPermanentDeliveryError(error));
+      await this.reportFailure(
+        event,
+        "prompt_failed",
+        reason,
+        !isPermanentDeliveryError(error),
+        deliveryId,
+      );
     }
   }
 
@@ -1467,8 +1518,13 @@ export class RoomBridge {
     if (current && isTerminalTurnState(current.state)) return;
     await this.reportUsage(turn, turn.text.trim());
     if (reason !== "completed") {
+      // A turn that ends without a step (blocked: a rejected pre-step, e.g. an
+      // archived Session; error: a failed turn) consumed the Room message
+      // without answering it. Never leave that silent: the Room must be able to
+      // tell "no reply" apart from "not answered yet".
       this.logger.warn(`agent-room: turn for ${turn.eventId} ended with ${reason}; no reply`);
       await this.store.updateTurn(turn.eventId, { state: "failed", error: `turn ${reason}` });
+      await this.reportTurnFailure(turn, reason);
       return;
     }
     const text = turn.text.trim();
@@ -1516,6 +1572,23 @@ export class RoomBridge {
       // clientMessageId, so the server can deduplicate a late first attempt.
       this.logger.warn(`agent-room: reply for ${turn.eventId} is pending: ${errorText(error)}`);
     }
+  }
+
+  /**
+   * Reports a turn that ended without a reply. DSH ends `blocked` when a
+   * pre-step rejects the claimed input — an archived Session, for instance —
+   * and the message then never runs. The Room delivery is already acked (ACK
+   * only advances the queue, and an acked delivery cannot be failed), so the
+   * delivery evidence is the one channel that tells a reader this message went
+   * unanswered. The plugin's local delivery state mirrors it.
+   */
+  private async reportTurnFailure(turn: PendingTurn, reason: string): Promise<void> {
+    const message = `turn ${reason}: the session produced no reply`;
+    this.lastError = message;
+    const deliveryId = turn.deliveryId;
+    if (!deliveryId) return;
+    await this.reportEvidence(deliveryId, "failed", message);
+    await this.store.markFailed(turn.eventId, message);
   }
 
   /** Sends a reply and waits for the server's persisted-message ACK. */

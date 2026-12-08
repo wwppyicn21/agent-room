@@ -181,6 +181,21 @@ describe("adapter capability contract", () => {
         body: { evidence: "accepted" },
       }),
     ).toThrow(/terminal/);
+    // A blocked turn admitted the prompt but answered nothing; `failed` is the
+    // one evidence that may override the transcript claim, and it is final.
+    const failed = updateDeliveryEvidence(room.ctx, {
+      agentId: agent,
+      deliveryId: delivery.id,
+      body: { evidence: "failed", detail: "turn blocked: the session produced no reply" },
+    });
+    expect(failed.evidence).toBe("failed");
+    expect(() =>
+      updateDeliveryEvidence(room.ctx, {
+        agentId: agent,
+        deliveryId: delivery.id,
+        body: { evidence: "transcript_confirmed" },
+      }),
+    ).toThrow(/cannot move delivery evidence/);
     room.close();
   });
 

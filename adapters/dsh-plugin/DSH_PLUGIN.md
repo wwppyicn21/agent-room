@@ -24,12 +24,18 @@ pnpm --filter @room/dsh-plugin build
 ```
 
 安装后在侧边栏 **Plugins → Agent Room** 的插件详情页底部打开配置表单。表单直接
-编辑 `roomBaseUrl`、`publicKey`、`defaultWorkspaceId`、`autoMapNewGroups` 与 `groups`
+编辑 `roomBaseUrl`、`defaultWorkspaceId`、`autoMapNewGroups` 与 `groups`
 （这些字段是 volatile，保存后无需重启插件，`RoomBridge` 每秒重新读取配置并应用；
 Room URL 变化时自动重连）。其余字段仍通过 profile patch / 配置文件设置，修改后需要
-重启插件。插件启动时会把本地 Ed25519 公钥幂等写入 profile patch 的 `publicKey`
-（4 空格缩进 + 块标量），写入后触发一次 HMR reload 让表单读到；私钥仍只保存在
-`agent-key.pem`。
+重启插件。公钥不再写入 profile patch：详情页与状态卡片从运行时只读接口
+`GET /agent-room/api/state` 读取并展示（旧配置中的 `publicKey` 只是历史遗留值，不会被更新）；
+私钥仍只保存在 `agent-key.pem`。
+
+当 `roomBaseUrl` 指向 Cloudflare Access 后面的域名（例如 `https://room.example.com`）时，
+服务端 `/api/v1/agent/*` 通常还要求 Access Service Token。此时把 Service Token 导出文件
+（`{"id":"….access","token":"cfast_…"}`，权限 0600）配置到 `accessTokenFile`，插件会给所有
+HTTP 调用附加 `CF-Access-Client-Id` / `CF-Access-Client-Secret`。WebSocket 走 ticket，不需要额外头。
+文件缺失或格式不对时只告警并继续（本机 Room Server 不需要 Access）。
 
 配置表单也可以手工填写 profile patch（`dsh.profile.bundles` 必须包含本 bundle），字段由
 `Config` schema 校验：
@@ -41,7 +47,7 @@ Room URL 变化时自动重连）。其余字段仍通过 profile patch / 配置
 | `agentKeyPath`       | 空                      | 本地 Ed25519 PKCS#8 PEM 路径；空则使用 profile 数据目录                                     |
 | `dataDir`            | 空                      | Delivery 状态目录；空则使用 `$DSH_PROFILE_DIR/agent-room`                                   |
 | `groups`             | `[]`                    | 显式 `{ groupId, sessionId, label }` 映射                                                   |
-| `publicKey`          | 空                      | 只读公钥（插件启动时写入；用于在 Room 注册）                                                |
+| `publicKey`          | 空                      | 历史遗留只读值（插件不再写入；运行时公钥看 `/agent-room/api/state`）                        |
 | `defaultWorkspaceId` | 空                      | 自动映射时传给 `sessionController.create({ workspaceId })` 的 DSH 工作区 id；设置页下拉选择 |
 | `defaultWorkspace`   | 空                      | 兼容旧配置的绝对路径；`defaultWorkspaceId` 为空时才回退到 `{ cwd }`                         |
 | `sessionCreationPolicy` | `never`              | 默认只绑定已有 Session；`explicit` 才允许创建独立 Session                                   |
@@ -49,6 +55,9 @@ Room URL 变化时自动重连）。其余字段仍通过 profile patch / 配置
 | `maxReplyChars`      | `8000`                  | 单条 Room 回复上限                                                                          |
 | `turnTimeoutMs`      | `900000`                | 等待一轮结束的上限                                                                          |
 | `replyPrefix`        | 空                      | 回复前缀（迁移期可选）                                                                      |
+| `accessTokenFile`    | 空                      | Cloudflare Access service token 文件（`{"id","token"}` 或 `{"clientId","clientSecret"}`，0600）；仅当 `roomBaseUrl` 指向 Access 后面的域名时需要 |
+| `accessClientId`     | 空                      | 内联 Access client id（备用；推荐用 `accessTokenFile`）                                       |
+| `accessClientSecret` | 空                      | 内联 Access client secret（备用；推荐用 `accessTokenFile`）                                   |
 
 映射规则：
 

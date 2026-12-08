@@ -17,8 +17,8 @@ AgentRoom 是一个独立的“人类 + 多个 AI Agent”协作房间：
 - Agent 接入：Ed25519 challenge-response + WebSocket，当前有 DSH Plugin 与实验性 Codex Adapter。
 - 部署：systemd + Cloudflare Tunnel/Access 模板；单实例运行。
 
-**已完成并验收**：M0–M5、M8。  
-**已实现但未完成最终验收**：M6（DSH 插件卸载/更新未验）、M9（目标机/Cloudflare 未执行）。  
+**已完成并验收**：M0–M5、M6（2026-12-08 实机完成安装/卸载/更新验收，证据见 `docs/PROGRESS.md`）、M8。  
+**已实现但未完成最终验收**：M9（目标机/Cloudflare 未执行）。  
 **实验状态**：M7 Codex Adapter，能力等级 D，不能宣称原生会话接入。
 
 最新第五轮审查的 P1 与全部 P2 已修复并推送；剩余 P3 为排期项。
@@ -232,11 +232,12 @@ CI：
 
 ### 必须先知道
 
-1. **M6 卸载/更新未实机验收**；M9 目标机/Cloudflare 未执行。
+1. **M9 目标机/Cloudflare 未执行**（M6 已于 2026-12-08 实机验收）。
 2. **Codex 未验证**：没有真实 App Server 契约测试，只能标 D；不要升级能力等级或宣称 native_push。
 3. **Profile 中的旧 `publicKey` 仍存在**：插件不再写，但不会自动删除。
 4. **单实例假设**：审批过期扫描、realtime 连接、后台清理都在进程内。
 5. **Web 无路由器**：视图靠状态切换，刷新会回到默认视图。
+6. **映射到已归档 DSH Session 的群会明确失败**：Delivery 记为 `acked` + `evidence=failed`，`lastError` 说明原因；需要在 DSH 里 unarchive 该 Session 或把群重绑到活跃 Session。未归档前的消息不会进入 Session。
 
 ### 剩余 P3（第五轮报告未处理项）
 
@@ -252,7 +253,7 @@ CI：
 - SDK 构建产物/发布流程尚未定义。
 - React 缺少独立 E2E 之外的可访问性检查。
 
-建议顺序：先做 M9 目标机演练与 M6 安装/卸载验收；再按上表逐项清理 P3；Codex 仅在拿到真实契约测试后推进。
+建议顺序：先做 M9 目标机演练；再按上表逐项清理 P3；Codex 仅在拿到真实契约测试后推进。
 
 ---
 

@@ -47,6 +47,17 @@ export const Config = z.object({
   replyPrefix: z.string().default(""),
   /** Days to keep terminal delivery/turn records (never pending work). */
   deliveryRetentionDays: z.number().step(1).min(1).max(365).default(30),
+  /**
+   * JSON file holding Cloudflare Access service-token credentials
+   * ({"id","token"} or {"clientId","clientSecret"}, mode 0600). Only needed when
+   * roomBaseUrl points at a hostname published behind Access; a local Room
+   * server needs no Access credentials.
+   */
+  accessTokenFile: z.string().default("").volatile(),
+  /** Inline Access service-token client id (fallback; prefer accessTokenFile). */
+  accessClientId: z.string().default("").volatile(),
+  /** Inline Access service-token client secret (fallback; prefer accessTokenFile). */
+  accessClientSecret: z.string().default("").volatile(),
 });
 
 export type PluginConfig = {
@@ -64,6 +75,9 @@ export type PluginConfig = {
   turnTimeoutMs: number;
   replyPrefix: string;
   deliveryRetentionDays: number;
+  accessTokenFile: string;
+  accessClientId: string;
+  accessClientSecret: string;
 };
 
 function unwrap<T>(value: T | { get(): T } | undefined): T | undefined {
@@ -110,6 +124,15 @@ export function resolvePluginConfig(config: Partial<PluginConfig>): PluginConfig
     turnTimeoutMs: config.turnTimeoutMs ?? 900_000,
     replyPrefix: config.replyPrefix ?? "",
     deliveryRetentionDays: config.deliveryRetentionDays ?? 30,
+    accessTokenFile: (
+      unwrap(source.accessTokenFile as string | { get(): string } | undefined) ?? ""
+    ).trim(),
+    accessClientId: (
+      unwrap(source.accessClientId as string | { get(): string } | undefined) ?? ""
+    ).trim(),
+    accessClientSecret: (
+      unwrap(source.accessClientSecret as string | { get(): string } | undefined) ?? ""
+    ).trim(),
   };
 }
 

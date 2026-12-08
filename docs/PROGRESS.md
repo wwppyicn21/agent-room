@@ -1389,3 +1389,43 @@ M6 卸载/更新验收、M7、M9。
 - P7：能力等级 UI、Skill 预览/版本/文件、Codex 能力等级说明。
 
 验证：Server 57 files / 383 tests、Plugin 7 files / 81 tests、SDK 27、E2E 15；lint/typecheck/format/build 通过。提交 `5931a7d`，CI run `47645856511` success；文档回填提交 `2d78623`。
+
+## M6 安装/卸载/更新验收（2026-12-08）
+
+结论：**M6 通过**。DSH Web 未重启，全程走 `plugin_manager` 热插拔；数据目录无丢失、无重复 Agent。
+
+验收步骤（Room `127.0.0.1:8787`，DSH Web `3080`，插件 `@room/dsh-plugin`）：
+
+1. 备份：`backups/m6-20261208T104644/`（Cordis patch、profile package.json/lock、deliveries.json、agent-key.pem 哈希、插件 state、Room agents）。
+2. 卸载 0.1.0：`remove_bundle` → `applied`；`/agent-room/api/state` 404；profile bundles 移除该包；`node_modules/@room` 清空；数据目录哈希不变；`dsh-live` 在一个轮询周期内 offline。
+3. 安装 0.1.0：`install_bundle file:/data/work/agent-room/adapters/dsh-plugin` → `applied`；connected；同 agentId/公钥指纹/deliveries/mappings；agent online。
+4. 同版本重装被拒绝：`{code:"already-installed"}`，`nextStep` 提示先 remove 再 install（符合预期）。
+5. 更新：版本 0.1.0→0.1.1（`lib/index.js` 哈希变化）→ remove 后 install；新版本生效，数据与身份不变；重复执行 remove/install 稳定。
+6. 往返：向活跃映射（`改进agent-room` → `session-2b4217af`）发消息，Agent 回复 `M6 ACCEPTED`，Delivery `acked` + `evidence=accepted`；向已归档映射发消息得到 `evidence=failed` + 原因（见下）。
+
+验收中发现并修复的三个缺陷（均含插件测试，`pnpm plugin:test` 87 例）：
+
+1. **blocked turn 静默丢消息**：DSH 对 pre-step 拒绝的 turn 会返回 `turn/end {kind:"blocked"}`，旧实现只记本地失败，Room 已 ack → 消息丢失。现按 `turn_failed`/`turn_blocked` 上报失败。
+2. **已归档 Session**：DSH 对归档 Session 的 pre-step 直接 reject。插件现先查 `workspaceRegistry.archivedSessionIds`，拒绝投递并写 `evidence=failed`，`lastError` 给出 unarchive/重绑指引，Session 日志不再被写脏。
+3. **acked 后无法 fail**：`failDelivery` 对 acked 行返回 409，因此失败必须以 Delivery Evidence 表达；`reportFailure(..., false, deliveryId)` 统一上报 `evidence=failed`。服务端 `updateDeliveryEvidence` 允许 `failed` 覆盖 `transcript_confirmed`。
+4. 顺带修复：被删除群（服务端 404）的 binding 每秒重试风暴；`reportBinding` 对永久性错误停止重试。
+
+当前版本：插件 `0.1.5`（`lib/index.js` sha256 `ba1a0b5d…`）；测试 Server 58 files / 385、Plugin 7 files / 87；lint/typecheck/format 通过。以上改动尚未提交（等待授权）。
+
+## Cloudflare Access 隧道联调（2026-12-08）
+
+- 复用现有隧道 `d025fc81-069a-4b82-91f0-f24a954ca3c4`（`dsh.wwppyicn21.date` 那条），新增 Public Hostname
+  `room.wwppyicn21.date → HTTP://127.0.0.1:8787`；第二个临时隧道（`fb9fd056…`）的本地服务、unit、
+  token 文件已删除。
+- Access 应用：`room.wwppyicn21.date/api/v1/agent/*` → Service Auth（`agent-room` 策略），
+  其余路径 → 账户验证（Allow 本人邮箱）。验证过 `curl` 分界：agent 段无凭据 403、带 service token
+  到达源站（401 `agent bearer token required`）；浏览器路径 302 → Access 登录。
+- 插件 `0.1.6` 新增 `accessTokenFile`（也支持内联 `accessClientId`/`accessClientSecret`）：读取
+  Cloudflare Service Token 导出文件（`{"id","token"}` 或 `{"clientId","clientSecret"}`，0600），
+  通过 `fetchImpl` 包装给所有 HTTP 调用附加 `CF-Access-Client-Id/Secret`；文件缺失/格式错误只告警。
+  WebSocket 走 ticket，不需要额外头。
+- 测试：插件 8 files / 97（新增 `test/access.test.ts` 9 例 + bridge 头注入 1 例）；全量 58 files /
+  385；lint/typecheck/format 通过。插件已重装为 `0.1.6`（`lib/index.js` sha256 `95383521…`），
+  `connected`、同 agentId/指纹、deliveries 不变。
+- 服务端保持开发模式（`AUTH_MODE=dev`、`/tmp/agent-room-live/room.db`），公网浏览器测试需在 Web 端
+  dev 登录填 `owner@example.com`（dev 库已 seed）。

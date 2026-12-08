@@ -199,7 +199,13 @@ export function updateDeliveryEvidence(
       throw new ConflictError("transcript_confirmed requires a native_push binding");
     }
   }
-  if (delivery.evidence === "transcript_confirmed" && next !== "transcript_confirmed") {
+  if (
+    delivery.evidence === "transcript_confirmed" &&
+    next !== "transcript_confirmed" &&
+    // `failed` outranks every other evidence: a turn that ends without a reply
+    // (blocked, error) must be able to override an earlier transcript claim.
+    next !== "failed"
+  ) {
     throw new ConflictError("transcript_confirmed is terminal");
   }
   if (EVIDENCE_ORDER[next] < EVIDENCE_ORDER[delivery.evidence]) {
