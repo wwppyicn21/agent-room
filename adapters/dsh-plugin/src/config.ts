@@ -95,6 +95,8 @@ function unwrap<T>(value: T | { get(): T } | undefined): T | undefined {
 export function resolvePluginConfig(config: Partial<PluginConfig>): PluginConfig {
   const source = config as Partial<PluginConfig> & {
     roomBaseUrl?: string | { get(): string };
+    sessionCreationPolicy?: "never" | "explicit" | { get(): "never" | "explicit" };
+    autoMapNewGroups?: boolean | { get(): boolean };
     groups?:
       | { groupId: string; sessionId: string; label: string }[]
       | { get(): { groupId: string; sessionId: string; label: string }[] };
@@ -112,9 +114,20 @@ export function resolvePluginConfig(config: Partial<PluginConfig>): PluginConfig
     defaultWorkspaceId: (
       unwrap(source.defaultWorkspaceId as string | { get(): string } | undefined) ?? ""
     ).trim(),
+    // DSH wraps `.volatile()` fields into stable accessors; compare the value,
+    // never the accessor (it is always truthy and never equals "explicit").
     sessionCreationPolicy:
-      config.sessionCreationPolicy === "explicit" ? "explicit" : "never",
-    autoMapNewGroups: config.autoMapNewGroups ?? false,
+      unwrap(
+        source.sessionCreationPolicy as
+          | "never"
+          | "explicit"
+          | { get(): "never" | "explicit" }
+          | undefined,
+      ) === "explicit"
+        ? "explicit"
+        : "never",
+    autoMapNewGroups:
+      unwrap(source.autoMapNewGroups as boolean | { get(): boolean } | undefined) ?? false,
     groups: groups.map((group) => ({
       groupId: group.groupId,
       sessionId: group.sessionId,
