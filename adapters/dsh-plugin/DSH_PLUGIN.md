@@ -23,42 +23,77 @@ pnpm --filter @room/dsh-plugin build
 #   plugin_manager install_bundle  <new spec>
 ```
 
-安装后在侧边栏 **Plugins → Agent Room** 的插件详情页底部打开配置表单。表单直接
-编辑 `roomBaseUrl`、`defaultWorkspaceId`、`autoMapNewGroups` 与 `groups`
-（这些字段是 volatile，保存后无需重启插件，`RoomBridge` 每秒重新读取配置并应用；
-Room URL 变化时自动重连）。其余字段仍通过 profile patch / 配置文件设置，修改后需要
-重启插件。公钥不再写入 profile patch：详情页与状态卡片从运行时只读接口
-`GET /agent-room/api/state` 读取并展示（旧配置中的 `publicKey` 只是历史遗留值，不会被更新）；
-私钥仍只保存在 `agent-key.pem`。
+插件**不使用 DSH 配置文件保存设置**。首次启动时，它会在自己的数据目录创建
+`<dataDir>/config.yml`（`dataDir` 默认 `$DSH_PROFILE_DIR/agent-room`；DSH Desktop 的
+Windows 安装通常是 `dsh\data\dsh\agent-room\config.yml`），之后所有运行配置都以该
+文件为准，DSH 设置页表单/`cordis.patch.yml` 只负责启动引导：
 
-当 `roomBaseUrl` 指向 Cloudflare Access 后面的域名（例如 `https://room.example.com`）时，
-服务端 `/api/v1/agent/*` 通常还要求 Access Service Token。此时把 Service Token 导出文件
-（`{"id":"….access","token":"cfast_…"}`，权限 0600）配置到 `accessTokenFile`，插件会给所有
-HTTP 调用附加 `CF-Access-Client-Id` / `CF-Access-Client-Secret`。Access 同样保护
-`/api/v1/agent/connect` 的 WebSocket Upgrade，所以插件也会在握手请求上带同一对头；
-只有本机 Room Server（127.0.0.1）不需要 Access。文件缺失或格式不对时只告警并继续。
+- `enabled`：插件是否加载运行（DSH bundle 级开关）；
+- `dataDir`：可选的引导目录，决定 `config.yml`、`token.json`、`deliveries.json`、
+  `agent-key.pem` 放在哪里；
+- 其它字段即使出现在 patch 里也会被忽略，插件不会回写 patch。
 
-配置表单也可以手工填写 profile patch（`dsh.profile.bundles` 必须包含本 bundle），字段由
-`Config` schema 校验：
+`config.yml` 由插件带注释生成（0600），可直接编辑；保存后约 1 秒内热加载，无需重启
+插件。未知字段或类型错误会被拒绝并记录到 `/agent-room/api/state` 的 `configFileError`，
+此时继续使用上一次有效配置。
 
-| 字段                 | 默认                    | 说明                                                                                        |
-| -------------------- | ----------------------- | ------------------------------------------------------------------------------------------- |
-| `enabled`            | `true`                  | 关闭后插件仍加载但不连接                                                                    |
-| `roomBaseUrl`        | `http://127.0.0.1:8787` | Room Server 地址，仅本机/内网                                                               |
-| `agentKeyPath`       | 空                      | 本地 Ed25519 PKCS#8 PEM 路径；空则使用 profile 数据目录                                     |
-| `dataDir`            | 空                      | Delivery 状态目录；空则使用 `$DSH_PROFILE_DIR/agent-room`                                   |
-| `groups`             | `[]`                    | 显式 `{ groupId, sessionId, label }` 映射                                                   |
-| `publicKey`          | 空                      | 历史遗留只读值（插件不再写入；运行时公钥看 `/agent-room/api/state`）                        |
-| `defaultWorkspaceId` | 空                      | 自动映射时传给 `sessionController.create({ workspaceId })` 的 DSH 工作区 id；设置页下拉选择 |
-| `defaultWorkspace`   | 空                      | 兼容旧配置的绝对路径；`defaultWorkspaceId` 为空时才回退到 `{ cwd }`                         |
-| `sessionCreationPolicy` | `never`              | 默认只绑定已有 Session；`explicit` 才允许创建独立 Session                                   |
-| `autoMapNewGroups`   | `false`                 | 与 `sessionCreationPolicy=explicit` 同时启用时，为未映射 Group 创建独立 Session 并持久化映射 |
-| `maxReplyChars`      | `8000`                  | 单条 Room 回复上限                                                                          |
-| `turnTimeoutMs`      | `900000`                | 等待一轮结束的上限                                                                          |
-| `replyPrefix`        | 空                      | 回复前缀（迁移期可选）                                                                      |
-| `accessTokenFile`    | 空                      | Cloudflare Access service token 文件（`{"id","token"}` 或 `{"clientId","clientSecret"}`，0600）；仅当 `roomBaseUrl` 指向 Access 后面的域名时需要 |
-| `accessClientId`     | 空                      | 内联 Access client id（备用；推荐用 `accessTokenFile`）                                       |
-| `accessClientSecret` | 空                      | 内联 Access client secret（备用；推荐用 `accessTokenFile`）                                   |
+```yaml
+# <dataDir>/config.yml（片段）
+roomBaseUrl: http://127.0.0.1:8787
+groups:
+  - groupId: grp_xxx
+    sessionId: session-xxx
+    label: Alpha
+sessionCreationPolicy: never   # never | explicit
+autoMapNewGroups: false
+defaultWorkspace: ""           # 兼容旧配置的绝对路径
+defaultWorkspaceId: ws_xxx     # 推荐：DSH 工作区 id
+maxReplyChars: 8000
+turnTimeoutMs: 900000
+replyPrefix: ""
+deliveryRetentionDays: 30
+```
+
+### 1.1 Cloudflare Access：`token.json`
+
+`roomBaseUrl` 指向 Access 后面的公网域名（例如 `https://room.example.com`）时，服务端
+`/api/v1/agent/*` 以及 `/api/v1/agent/connect` 的 WebSocket Upgrade 都要求 Access
+Service Token。Token **只**从 `<dataDir>/token.json` 读取，键固定为：
+
+```json
+{
+  "CF-Access-Client-Id": "….access",
+  "CF-Access-Client-Secret": "cfast_…"
+}
+```
+
+文件权限应为 `0600`（Windows 无 POSIX mode，跳过该检查）。插件不读取任何内联 token
+配置，也不会把 token 写进 `config.yml`。
+
+- `roomBaseUrl` 是本机地址（`127.0.0.1` / `localhost` / `::1`）时不需要 `token.json`；
+- 公网地址 + `token.json` 不存在或格式错误时，插件**报告错误并停止公网连接**：不会发送
+  任何 HTTP/WS 请求，`lastError` 与状态接口 `access.error` 会写明缺失路径与固定键名；
+- 重新登录/补上文件后，插件在下次重连（≤30 秒）自动恢复，无需重启。
+
+`GET /agent-room/api/state` 同时返回 `configFile`、`configFileError` 与
+`access { publicTarget, tokenFile, tokenFileExists, configured, source, active, error }`，
+便于在详情页确认“配置从哪来、token 是否存在”。
+
+`config.yml` 字段（`dataDir`、`enabled`、`publicKey` 除外）：
+
+| 字段                 | 默认                    | 说明                                                                        |
+| -------------------- | ----------------------- | --------------------------------------------------------------------------- |
+| `roomBaseUrl`        | `http://127.0.0.1:8787` | Room Server 地址                                                            |
+| `agentKeyPath`       | 空                      | Ed25519 PKCS#8 PEM 路径；空则使用数据目录                                   |
+| `groups`             | `[]`                    | 显式 `{ groupId, sessionId, label }` 映射                                   |
+| `sessionCreationPolicy` | `never`              | 默认只绑定已有 Session；`explicit` 才允许创建独立 Session                    |
+| `autoMapNewGroups`   | `false`                 | 与 `explicit` 同时启用时为未映射 Group 创建独立 Session                      |
+| `defaultWorkspace`   | 空                      | 兼容旧配置的绝对路径；`defaultWorkspaceId` 为空时回退                        |
+| `defaultWorkspaceId` | 空                      | 自动映射时传给 `sessionController.create({ workspaceId })` 的工作区 id        |
+| `maxReplyChars`      | `8000`                  | 单条 Room 回复上限                                                          |
+| `turnTimeoutMs`      | `900000`                | 等待一轮结束的上限                                                          |
+| `replyPrefix`        | 空                      | 回复前缀（迁移期可选）                                                      |
+| `deliveryRetentionDays` | `30`                 | 终态记录保留天数                                                            |
 
 映射规则：
 
@@ -77,7 +112,7 @@ HTTP 调用附加 `CF-Access-Client-Id` / `CF-Access-Client-Secret`。Access 同
 - 管理员在插件详情页修改 `groups`/`defaultWorkspace`/`autoMapNewGroups` 后约 1 秒内生效；
   `roomBaseUrl` 变化会自动断开并重连。
 
-### 1.1 运行状态面板（插件详情页）
+### 1.3 运行状态面板（插件详情页）
 
 插件详情页的 Configuration 区域包含 **Runtime status** 卡片，直接读取 Host 暴露的只读接口：
 

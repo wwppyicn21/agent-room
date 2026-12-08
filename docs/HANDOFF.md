@@ -196,15 +196,19 @@ plugin_manager set_plugin include:agent-room true
 
 ### 插件配置
 
-配置文件：`/data/dsh/profiles/web/cordis.patch.yml`，`- id: agent-room` 段。
+运行配置在插件自己的数据目录：`/data/dsh/profiles/web/agent-room/config.yml`（首次启动从
+patch 引导值生成，之后以该文件为准，热加载）。同一目录下：
 
-当前实测配置包含：
+- `token.json`：Cloudflare Access 服务令牌，键固定 `CF-Access-Client-Id` /
+  `CF-Access-Client-Secret`；公网 `roomBaseUrl` 缺少该文件时插件报告错误并停止连接，
+  本机地址不需要；
+- `agent-key.pem`、`deliveries.json`、`last-errors.log`。
 
-- `roomBaseUrl: http://127.0.0.1:8787`
-- `groups: []`（映射以运行时 store 的自动映射为主）
-- `defaultWorkspace: ""`、`defaultWorkspaceId: 14a4531e-...`
-- `autoMapNewGroups: true`
-- `publicKey`（历史遗留值，插件已不再写入；运行时状态接口为准）
+DSH 的 `/data/dsh/profiles/web/cordis.patch.yml` 只在 `- id: agent-room` 段保留
+`enabled`（及可选 `dataDir`）作为引导，其它字段即使存在也被忽略；插件不再写 patch。
+
+当前实测：`roomBaseUrl: http://127.0.0.1:8787`、`autoMapNewGroups: true`、
+`defaultWorkspaceId: 14a4531e-...`、`groups` 以运行时 store 的自动映射为主。
 
 插件默认 `sessionCreationPolicy=never`；只有显式配置/授权才会创建 Session。UI 中“自动创建”开关只控制 autoMap，仍受 policy 约束。
 
@@ -215,7 +219,7 @@ plugin_manager set_plugin include:agent-room true
 | 套件           | 数量                 |
 | -------------- | -------------------- |
 | Server         | 58 files / 385 tests |
-| DSH Plugin     | 7 files / 84 tests   |
+| DSH Plugin     | 9 files / 111 tests  |
 | Codex Adapter  | 3 tests              |
 | Playwright E2E | 15 passed            |
 

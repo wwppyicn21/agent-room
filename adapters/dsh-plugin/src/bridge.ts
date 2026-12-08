@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { appendFileSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   AgentClient,
@@ -22,12 +22,19 @@ import {
   resolvePluginConfig,
 } from "./config.js";
 import {
-  accessSource,
-  loadAccessCredentials,
+  isLocalAddress,
+  loadTokenFile,
+  tokenFilePath,
   withAccessCredentials,
   type AccessCredentials,
 } from "./access.js";
 import { ensureAgentKey, publicKeyPem, type AgentKeyPair } from "./keys.js";
+import {
+  configFileMtime,
+  configFilePath,
+  ensureOwnConfig,
+  readOwnConfig,
+} from "./settings.js";
 import { DeliveryStore, isTerminalTurnState, type PendingTurnRecord } from "./store.js";
 
 export interface DshLogger {
@@ -235,7 +242,11 @@ export const ROOM_BACKGROUND_VERSION = 3;
  */
 export class RoomBridge {
   private config: PluginConfig;
-  private readonly rawConfig: Partial<PluginConfig>;
+  private readonly configPath: string;
+  private configFileMtimeMs: number | null = null;
+  private configFileError: string | null = null;
+  private accessCredentials: AccessCredentials | undefined;
+  private accessTokenError: string | null = null;
   private configTimer: ReturnType<typeof setInterval> | null = null;
   private readonly deps: BridgeDeps;
   private readonly logger: DshLogger;
@@ -268,11 +279,11 @@ export class RoomBridge {
   private disposeSessionEvents: (() => void) | void = undefined;
 
   constructor(config: Partial<PluginConfig>, deps: BridgeDeps) {
-    this.rawConfig = config;
     this.config = resolvePluginConfig(config);
     this.deps = deps;
     this.logger = deps.ctx.logger;
     const dataDir = this.config.dataDir || defaultDataDir();
+    this.configPath = configFilePath(dataDir);
     this.store = new DeliveryStore(join(dataDir, "deliveries.json"));
   }
 
@@ -315,6 +326,9 @@ export class RoomBridge {
     }[];
     lastError: string | null;
     publicKey: string | null;
+    /** Path of the plugin's own config.yml (source of truth at runtime). */
+    configFile: string;
+    configFileError: string | null;
     /** Resolved (not raw) switch values: accessors hide the real config otherwise. */
     policy: {
       sessionCreationPolicy: "never" | "explicit";
@@ -322,9 +336,20 @@ export class RoomBridge {
       defaultWorkspace: string;
       defaultWorkspaceId: string;
     };
-    /** Whether Access credentials are configured and were loaded for the last connect. */
-    access: { configured: boolean; source: "file" | "inline" | "none"; active: boolean };
+    /** Cloudflare Access state for the current target. */
+    access: {
+      publicTarget: boolean;
+      tokenFile: string;
+      tokenFileExists: boolean;
+      configured: boolean;
+      source: "file" | "none";
+      active: boolean;
+      error: string | null;
+    };
   } {
+    const accessTokenFile = tokenFilePath(this.dataDirectory);
+    const tokenFileExists = existsSync(accessTokenFile);
+    const publicTarget = !isLocalAddress(this.config.roomBaseUrl);
     return {
       connected: this.connected,
       agentId: this.agentId,
@@ -343,6 +368,8 @@ export class RoomBridge {
         stale: Boolean(mapping.handoff),
       })),
       lastError: this.lastError,
+      configFile: this.configPath,
+      configFileError: this.configFileError,
       policy: {
         sessionCreationPolicy: this.config.sessionCreationPolicy,
         autoMapNewGroups: this.config.autoMapNewGroups,
@@ -350,9 +377,13 @@ export class RoomBridge {
         defaultWorkspaceId: this.config.defaultWorkspaceId,
       },
       access: {
-        configured: accessSource(this.config) !== "none",
-        source: accessSource(this.config),
+        publicTarget,
+        tokenFile: accessTokenFile,
+        tokenFileExists,
+        configured: publicTarget && tokenFileExists,
+        source: publicTarget && tokenFileExists ? "file" : "none",
         active: this.accessCredentialsActive,
+        error: this.accessTokenError,
       },
     };
   }
@@ -364,6 +395,7 @@ export class RoomBridge {
       this.logger.info("agent-room: plugin disabled by configuration");
       return;
     }
+    this.loadOwnConfiguration();
     assertMappings(this.config.groups);
     await this.store.load();
     if (this.store.lastLoadWarning) this.logger.warn(`agent-room: ${this.store.lastLoadWarning}`);
@@ -415,16 +447,48 @@ export class RoomBridge {
     this.configTimer.unref?.();
   }
 
-  /** Re-read volatile settings without restarting the plugin. */
-  private refreshConfig(): void {
-    let next: PluginConfig;
+  /** Load config.yml into `this.config`, creating it with the bootstrapped values. */
+  private loadOwnConfiguration(): void {
     try {
-      next = resolvePluginConfig(this.rawConfig);
-      assertMappings(next.groups);
+      if (ensureOwnConfig(this.configPath, this.config)) {
+        this.logger.info(`agent-room: created plugin configuration at ${this.configPath}`);
+      }
+      this.config = readOwnConfig(this.configPath, this.config);
+      this.configFileMtimeMs = configFileMtime(this.configPath);
+      this.configFileError = null;
     } catch (error) {
-      this.logger.warn(`agent-room: ignoring invalid live configuration: ${errorText(error)}`);
+      this.configFileMtimeMs = configFileMtime(this.configPath);
+      this.configFileError = errorText(error);
+      this.logger.error(
+        `agent-room: cannot load ${this.configPath}: ${this.configFileError}; using DSH configuration bootstrap`,
+      );
+    }
+  }
+
+  /** Re-read config.yml without restarting the plugin. */
+  private refreshConfig(): void {
+    const mtimeMs = configFileMtime(this.configPath);
+    if (mtimeMs === null) {
+      this.configFileError = `config.yml not found: ${this.configPath} (keeping the last loaded configuration)`;
       return;
     }
+    if (this.configFileMtimeMs !== null && mtimeMs === this.configFileMtimeMs) return;
+    try {
+      const next = readOwnConfig(this.configPath, this.config);
+      this.configFileError = null;
+      this.configFileMtimeMs = mtimeMs;
+      this.applyConfig(next);
+    } catch (error) {
+      // Remember the mtime so a broken file is reported once per edit, not every tick.
+      this.configFileMtimeMs = mtimeMs;
+      this.configFileError = errorText(error);
+      this.logger.warn(`agent-room: ignoring invalid ${this.configPath}: ${this.configFileError}`);
+    }
+  }
+
+  /** Applies a freshly loaded configuration and reconnects when the base URL moved. */
+  private applyConfig(next: PluginConfig): void {
+    assertMappings(next.groups);
     const urlChanged = next.roomBaseUrl !== this.config.roomBaseUrl;
     this.config = next;
     this.mappings.clear();
@@ -453,15 +517,16 @@ export class RoomBridge {
       );
     }
     if (this.connected) void this.reportBindings();
-    if (urlChanged && this.client) {
+    if (urlChanged && this.started && !this.stopped) {
       this.connected = false;
       const client = this.client;
       this.client = null;
       try {
-        client.close();
+        client?.close();
       } catch {
         // ignore close errors; reconnect below
       }
+      this.reconnectAttempts = 0;
       this.scheduleReconnect();
     }
   }
@@ -513,6 +578,32 @@ export class RoomBridge {
 
   private async connectOnce(): Promise<void> {
     if (this.stopped || !this.keys) return;
+    if (isLocalAddress(this.config.roomBaseUrl)) {
+      this.accessCredentials = undefined;
+      this.accessCredentialsActive = false;
+      this.accessTokenError = null;
+    } else {
+      try {
+        this.accessCredentials = loadTokenFile(this.dataDirectory, (message) =>
+          this.logger.warn(message),
+        );
+        this.accessCredentialsActive = true;
+        this.accessTokenError = null;
+      } catch (error) {
+        // A public target without token.json must not attempt any HTTP/WS call;
+        // keep the bridge disconnected and retry so a later file appears.
+        this.accessCredentials = undefined;
+        this.accessCredentialsActive = false;
+        this.connected = false;
+        const message = errorText(error);
+        if (this.accessTokenError !== message) {
+          this.accessTokenError = message;
+          this.noteError(`public connection stopped: ${message}`, "error");
+        }
+        this.scheduleReconnect();
+        return;
+      }
+    }
     const client = this.client ?? (this.client = this.createClient());
     await client.connect();
     if (this.stopped || this.client !== client) {
@@ -547,7 +638,7 @@ export class RoomBridge {
       onTaskCancel: (command) => this.handleTaskCancel(command),
       onRecover: (tasks) => this.handleRecover(tasks),
     };
-    const access = loadAccessCredentials(this.config, (message) => this.logger.warn(message));
+    const access = this.accessCredentials;
     this.accessCredentialsActive = Boolean(access);
     if (access) {
       options.fetchImpl = withAccessCredentials(globalThis.fetch.bind(globalThis), access);

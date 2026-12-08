@@ -1,6 +1,6 @@
 {
   "name": "@room/dsh-plugin",
-  "version": "0.1.7",
+  "version": "0.1.8",
   "private": true,
   "description": "Agent Room DSH plugin: bridge Room groups to explicitly mapped DSH sessions",
   "type": "module",
@@ -44,5 +44,8 @@
     "build": "node build.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
-  "license": "MIT"
+  "license": "MIT",
+  "dependencies": {
+    "yaml": "2.9.1"
+  }
 }

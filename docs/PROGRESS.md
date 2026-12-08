@@ -1450,3 +1450,35 @@ M6 卸载/更新验收、M7、M9。
 
 测试：插件 8 files / 102（新增 WS 头、state 回显、volatile 访问器与 accessSource 用例）；
 全量 58 files / 385；lint/typecheck/format 通过。插件 `0.1.7`，已热重装，`connected`。
+
+## 插件配置与 Access 令牌移入插件数据目录（2026-12-08）
+
+按要求，插件不再依赖 DSH 配置文件保存运行设置，也不再从配置里读取 Cloudflare Access 令牌：
+
+- 插件首次启动在 `<dataDir>/config.yml`（默认 `$DSH_PROFILE_DIR/agent-room`）生成带注释的配置，
+  之后以该文件为准；保存后约 1 秒热加载。`cordis.patch.yml` 只引导 `enabled` 与可选 `dataDir`，
+  其它字段被忽略，插件不回写 patch。未知字段/类型错误使 `configFileError` 可见并保留上次有效配置。
+- Access 令牌只从 `<dataDir>/token.json` 读取，键固定 `CF-Access-Client-Id` /
+  `CF-Access-Client-Secret`（0600）。公网 `roomBaseUrl` 缺该文件或格式错误时**报告错误并停止连接**，
+  不发送任何 HTTP/WS 请求；下次重连（≤30s）发现文件后自动恢复。本机地址不需要令牌。
+- `/agent-room/api/state` 新增 `configFile`、`configFileError` 与
+  `access { publicTarget, tokenFile, tokenFileExists, configured, source, active, error }`。
+- 新增 `src/settings.ts` 与 `test/settings.test.ts`；`access.ts` 改为固定键的 `loadTokenFile`；
+  移除 `accessTokenFile` / `accessClientId` / `accessClientSecret` 配置项。
+
+验证：插件 9 files / 111 tests；全量 58 files / 385；lint/typecheck/format 通过。插件 `0.1.8`。
+
+插件 `0.1.8` 的构建需把 `yaml` 保持为外部依赖（`build.mjs` 的 `external: ["yaml"]`）：yaml 的
+`dist` 混有 CJS 文件，打包进 ESM bundle 会在 DSH 里报 `Dynamic require of "process" is not
+supported`；profile 本身带 `yaml`，插件 `dependencies` 也声明了 `yaml@2.9.1`。
+
+本机实测（`/data/dsh/agent-room`）：
+
+- 首次启动生成 `config.yml`（0600），`/agent-room/api/state` 返回 `configFile`、`configFileError: null`；
+- 热加载：改 `autoMapNewGroups` 约 1-2 秒内在 `policy` 生效；写入未知键时 `configFileError`
+  显示 `unknown option(s): bogusKey`，删除后恢复；
+- 公网目标 + 无 `token.json`：`connected: false`，`lastError` 为
+  `public connection stopped: token.json 不存在：/data/dsh/agent-room/token.json（公网连接需要 CF-Access-Client-Id / CF-Access-Client-Secret）`；
+- 按固定键写入 `token.json`（0600）后自动恢复，经 `https://room.wwppyicn21.date` 2 秒内 `connected: true`，
+  `access {publicTarget:true, configured:true, source:"file", active:true}`；
+- 切回 `http://127.0.0.1:8787` 后立即恢复本机连接，`access.active:false`。

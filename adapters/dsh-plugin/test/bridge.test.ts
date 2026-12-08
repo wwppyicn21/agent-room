@@ -1,4 +1,12 @@
-import { mkdtempSync, readFileSync, statSync, writeFileSync, chmodSync } from "node:fs";
+import {
+  chmodSync,
+  mkdtempSync,
+  readFileSync,
+  statSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
+import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
@@ -223,7 +231,7 @@ function makeHarness(
     publicKey?: string;
     createSessionId?: string;
     archivedSessionIds?: string[];
-    accessTokenFile?: string;
+    roomBaseUrl?: string;
   } = {},
 ): Harness {
   const temp = options.temp ?? mkdtempSync(join(tmpdir(), "room-dsh-plugin-"));
@@ -275,7 +283,7 @@ function makeHarness(
   const bridge = new RoomBridge(
     {
       enabled: true,
-      roomBaseUrl: "http://127.0.0.1:1",
+      roomBaseUrl: options.roomBaseUrl ?? "http://127.0.0.1:1",
       agentKeyPath: join(temp, "agent-key.pem"),
       dataDir: temp,
       groups: groups.map((group) => ({ ...group, label: group.label ?? "" })),
@@ -293,7 +301,6 @@ function makeHarness(
         ? {}
         : { sessionCreationPolicy: options.sessionCreationPolicy }),
       ...(options.publicKey === undefined ? {} : { publicKey: options.publicKey }),
-      ...(options.accessTokenFile === undefined ? {} : { accessTokenFile: options.accessTokenFile }),
     },
     {
       ctx,
@@ -384,12 +391,16 @@ async function waitFor(check: () => boolean, timeoutMs = 10_000): Promise<void> 
 }
 
 describe("DSH plugin bridge", () => {
-  it("adds Cloudflare Access headers to the HTTP client when a token file is configured", async () => {
+  it("adds Cloudflare Access headers to the HTTP client when token.json exists", async () => {
     const temp = mkdtempSync(join(tmpdir(), "room-dsh-plugin-"));
-    const tokenFile = join(temp, "server-token.json");
-    writeFileSync(tokenFile, JSON.stringify({ id: "abc.access", token: "cfast_secret" }), {
-      mode: 0o600,
-    });
+    writeFileSync(
+      join(temp, "token.json"),
+      JSON.stringify({
+        "CF-Access-Client-Id": "abc.access",
+        "CF-Access-Client-Secret": "cfast_secret",
+      }),
+      { mode: 0o600 },
+    );
     const calls: RequestInit[] = [];
     const original = globalThis.fetch;
     globalThis.fetch = (async (_input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
@@ -397,7 +408,7 @@ describe("DSH plugin bridge", () => {
       return new Response("{}", { status: 200 });
     }) as typeof fetch;
     try {
-      const harness = makeHarness([], { temp, accessTokenFile: tokenFile });
+      const harness = makeHarness([], { temp, roomBaseUrl: "https://room.example.com" });
       await harness.bridge.start();
       await waitFor(() => harness.client.connected);
       const fetchImpl = harness.client.options?.fetchImpl;
@@ -463,22 +474,86 @@ describe("DSH plugin bridge", () => {
       defaultWorkspace: "/workspace",
       defaultWorkspaceId: "",
     });
-    expect(snapshot.access).toEqual({ configured: false, source: "none", active: false });
+    expect(snapshot.access).toMatchObject({
+      publicTarget: false,
+      tokenFile: join(harness.temp, "token.json"),
+      tokenFileExists: false,
+      configured: false,
+      source: "none",
+      active: false,
+      error: null,
+    });
 
     const temp = mkdtempSync(join(tmpdir(), "room-dsh-plugin-"));
-    const tokenFile = join(temp, "server-token.json");
-    writeFileSync(tokenFile, JSON.stringify({ id: "abc.access", token: "cfast_secret" }), {
-      mode: 0o600,
-    });
-    const withAccess = makeHarness([], { temp, accessTokenFile: tokenFile });
+    writeFileSync(
+      join(temp, "token.json"),
+      JSON.stringify({
+        "CF-Access-Client-Id": "abc.access",
+        "CF-Access-Client-Secret": "cfast_secret",
+      }),
+      { mode: 0o600 },
+    );
+    const withAccess = makeHarness([], { temp, roomBaseUrl: "https://room.example.com" });
     await withAccess.bridge.start();
     await waitFor(() => withAccess.client.connected);
-    expect(withAccess.bridge.snapshot().access).toEqual({
+    expect(withAccess.bridge.snapshot().access).toMatchObject({
+      publicTarget: true,
+      tokenFileExists: true,
       configured: true,
       source: "file",
       active: true,
+      error: null,
     });
     await withAccess.bridge.stop();
+  });
+
+  it("stops connecting to a public target until token.json exists", async () => {
+    const harness = makeHarness([], { roomBaseUrl: "https://room.example.com" });
+    await harness.bridge.start();
+    await waitFor(() => harness.bridge.snapshot().access.error !== null);
+    expect(harness.client.options).toBeUndefined();
+    expect(harness.client.connected).toBe(false);
+    const snapshot = harness.bridge.snapshot();
+    expect(snapshot.lastError).toContain("token.json 不存在");
+    expect(snapshot.access.error).toContain("token.json 不存在");
+    expect(snapshot.access.source).toBe("none");
+
+    writeFileSync(
+      join(harness.temp, "token.json"),
+      JSON.stringify({
+        "CF-Access-Client-Id": "abc.access",
+        "CF-Access-Client-Secret": "cfast_secret",
+      }),
+      { mode: 0o600 },
+    );
+    await waitFor(() => harness.client.connected, 15_000);
+    expect(harness.bridge.snapshot().lastError).toBeNull();
+    expect(harness.bridge.snapshot().access.error).toBeNull();
+    expect(harness.bridge.snapshot().access.active).toBe(true);
+    await harness.bridge.stop();
+  });
+
+  it("creates config.yml in the data directory and applies edits without restart", async () => {
+    const harness = makeHarness([], { sessionCreationPolicy: "never" });
+    await harness.bridge.start();
+    await waitFor(() => harness.client.connected);
+    const path = join(harness.temp, "config.yml");
+    expect(harness.bridge.snapshot().configFile).toBe(path);
+    expect(harness.bridge.snapshot().configFileError).toBeNull();
+    expect(harness.bridge.snapshot().policy.autoMapNewGroups).toBe(false);
+
+    const doc = parseYaml(readFileSync(path, "utf8")) as Record<string, unknown>;
+    doc.sessionCreationPolicy = "explicit";
+    doc.autoMapNewGroups = true;
+    writeFileSync(path, stringifyYaml(doc), "utf8");
+    const later = new Date(Date.now() + 2_000);
+    utimesSync(path, later, later);
+    await waitFor(
+      () =>
+        harness.bridge.snapshot().policy.sessionCreationPolicy === "explicit" &&
+        harness.bridge.snapshot().policy.autoMapNewGroups === true,
+    );
+    await harness.bridge.stop();
   });
 
   it("prompts the explicitly mapped session and records completed delivery", async () => {

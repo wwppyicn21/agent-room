@@ -21,7 +21,7 @@
 | 套件 | 当前 |
 | --- | --- |
 | Server | 58 files / 385 tests |
-| DSH Plugin | 8 files / 102 tests（`pnpm plugin:test`） |
+| DSH Plugin | 9 files / 111 tests（`pnpm plugin:test`） |
 | Codex Adapter | 3 tests（`cd adapters/codex && npm test`） |
 | Playwright E2E | 15 passed |
 

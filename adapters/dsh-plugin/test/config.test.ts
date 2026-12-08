@@ -48,9 +48,6 @@ describe("plugin config", () => {
       defaultWorkspaceId: "ws_1",
       sessionCreationPolicy: "explicit",
       autoMapNewGroups: true,
-      accessTokenFile: "/tmp/access-token.json",
-      accessClientId: "access-id",
-      accessClientSecret: "access-secret",
     };
     for (const [key, schema] of Object.entries(dict)) {
       if (!schema.meta?.volatile) continue;

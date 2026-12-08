@@ -2,96 +2,105 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { accessSource, loadAccessCredentials, withAccessCredentials } from "../src/access.js";
+import {
+  ACCESS_CLIENT_ID_KEY,
+  ACCESS_CLIENT_SECRET_KEY,
+  TokenFileError,
+  isLocalAddress,
+  loadTokenFile,
+  tokenFilePath,
+  withAccessCredentials,
+} from "../src/access.js";
 
-function emptyConfig(): { accessTokenFile: string; accessClientId: string; accessClientSecret: string } {
-  return { accessTokenFile: "", accessClientId: "", accessClientSecret: "" };
+function tempDir(): string {
+  return mkdtempSync(join(tmpdir(), "room-access-"));
 }
 
-describe("loadAccessCredentials", () => {
-  it("reads the Cloudflare service-token export shape", () => {
-    const temp = mkdtempSync(join(tmpdir(), "room-access-"));
-    const file = join(temp, "server-token.json");
-    writeFileSync(file, JSON.stringify({ id: "abc.access", token: "cfast_secret" }), { mode: 0o600 });
+function writeToken(dir: string, body: unknown, mode = 0o600): string {
+  const file = join(dir, "token.json");
+  writeFileSync(file, JSON.stringify(body), { mode });
+  return file;
+}
+
+describe("loadTokenFile", () => {
+  it("reads the fixed Cloudflare Access service-token keys", () => {
+    const dir = tempDir();
+    writeToken(dir, {
+      [ACCESS_CLIENT_ID_KEY]: "abc.access",
+      [ACCESS_CLIENT_SECRET_KEY]: "cfast_secret",
+    });
     const warn = vi.fn();
-    expect(loadAccessCredentials({ ...emptyConfig(), accessTokenFile: file }, warn)).toEqual({
+    expect(loadTokenFile(dir, warn)).toEqual({
       clientId: "abc.access",
       clientSecret: "cfast_secret",
     });
     expect(warn).not.toHaveBeenCalled();
   });
 
-  it("accepts the clientId/clientSecret key names", () => {
-    const temp = mkdtempSync(join(tmpdir(), "room-access-"));
-    const file = join(temp, "token.json");
-    writeFileSync(file, JSON.stringify({ clientId: "id", clientSecret: "secret" }), { mode: 0o600 });
-    expect(loadAccessCredentials({ ...emptyConfig(), accessTokenFile: file }, vi.fn())).toEqual({
-      clientId: "id",
-      clientSecret: "secret",
-    });
+  it("reads only from <dataDir>/token.json", () => {
+    expect(tokenFilePath("/tmp/agent-room")).toBe("/tmp/agent-room/token.json");
   });
 
-  it("warns and degrades when the file is missing", () => {
-    const warn = vi.fn();
-    expect(
-      loadAccessCredentials(
-        { ...emptyConfig(), accessTokenFile: join(tmpdir(), "does-not-exist-token.json") },
-        warn,
-      ),
-    ).toBeUndefined();
-    expect(warn).toHaveBeenCalledOnce();
+  it("reports the missing file instead of degrading", () => {
+    const dir = tempDir();
+    try {
+      loadTokenFile(dir, vi.fn());
+      expect.unreachable("missing token file must throw");
+    } catch (error) {
+      expect(error).toBeInstanceOf(TokenFileError);
+      const failure = error as TokenFileError;
+      expect(failure.kind).toBe("missing");
+      expect(failure.message).toContain("token.json 不存在");
+      expect(failure.message).toContain(join(dir, "token.json"));
+    }
   });
 
-  it("warns when the file lacks credentials", () => {
-    const temp = mkdtempSync(join(tmpdir(), "room-access-"));
-    const file = join(temp, "token.json");
-    writeFileSync(file, JSON.stringify({ account: "x" }), { mode: 0o600 });
-    const warn = vi.fn();
-    expect(loadAccessCredentials({ ...emptyConfig(), accessTokenFile: file }, warn)).toBeUndefined();
-    expect(warn).toHaveBeenCalledOnce();
+  it("reports invalid JSON", () => {
+    const dir = tempDir();
+    writeFileSync(join(dir, "token.json"), "{not json", { mode: 0o600 });
+    expect(() => loadTokenFile(dir, vi.fn())).toThrow(/不是合法 JSON/);
   });
 
-  it("reports where the effective credentials come from", () => {
-    expect(accessSource(emptyConfig())).toBe("none");
-    expect(accessSource({ ...emptyConfig(), accessTokenFile: "/tmp/token.json" })).toBe("file");
-    expect(
-      accessSource({ ...emptyConfig(), accessClientId: "id", accessClientSecret: "secret" }),
-    ).toBe("inline");
+  it("rejects legacy key names in token.json", () => {
+    const dir = tempDir();
+    writeToken(dir, { id: "abc.access", token: "cfast_secret" });
+    expect(() => loadTokenFile(dir, vi.fn())).toThrow(/CF-Access-Client-Id/);
   });
 
-  it.skipIf(process.platform === "win32")("warns when the token file is readable by group or others", () => {
-    const temp = mkdtempSync(join(tmpdir(), "room-access-"));
-    const file = join(temp, "token.json");
-    writeFileSync(file, JSON.stringify({ id: "a", token: "b" }), { mode: 0o644 });
-    const warn = vi.fn();
-    expect(loadAccessCredentials({ ...emptyConfig(), accessTokenFile: file }, warn)).toBeDefined();
-    expect(warn).toHaveBeenCalledOnce();
+  it("rejects a token file with only one of the two keys", () => {
+    const dir = tempDir();
+    writeToken(dir, { [ACCESS_CLIENT_ID_KEY]: "abc.access" });
+    expect(() => loadTokenFile(dir, vi.fn())).toThrow(/CF-Access-Client-Secret/);
   });
 
-  it("falls back to inline credentials and prefers the file", () => {
-    const temp = mkdtempSync(join(tmpdir(), "room-access-"));
-    const file = join(temp, "token.json");
-    writeFileSync(file, JSON.stringify({ id: "file-id", token: "file-secret" }), { mode: 0o600 });
-    expect(
-      loadAccessCredentials(
-        { accessTokenFile: file, accessClientId: "inline", accessClientSecret: "inline-secret" },
-        vi.fn(),
-      ),
-    ).toEqual({ clientId: "file-id", clientSecret: "file-secret" });
-    expect(
-      loadAccessCredentials(
-        { accessTokenFile: "", accessClientId: "inline", accessClientSecret: "inline-secret" },
-        vi.fn(),
-      ),
-    ).toEqual({ clientId: "inline", clientSecret: "inline-secret" });
+  it.skipIf(process.platform === "win32")(
+    "warns when the token file is readable by group or others",
+    () => {
+      const dir = tempDir();
+      writeToken(
+        dir,
+        { [ACCESS_CLIENT_ID_KEY]: "a", [ACCESS_CLIENT_SECRET_KEY]: "b" },
+        0o644,
+      );
+      const warn = vi.fn();
+      expect(loadTokenFile(dir, warn)).toBeDefined();
+      expect(warn).toHaveBeenCalledOnce();
+    },
+  );
+});
+
+describe("isLocalAddress", () => {
+  it("treats loopback names as local", () => {
+    expect(isLocalAddress("http://127.0.0.1:8787")).toBe(true);
+    expect(isLocalAddress("http://127.0.1.1:8787")).toBe(true);
+    expect(isLocalAddress("http://localhost:8787")).toBe(true);
+    expect(isLocalAddress("http://[::1]:8787")).toBe(true);
+    expect(isLocalAddress("http://room.localhost")).toBe(true);
   });
 
-  it("warns when only half of the inline pair is set", () => {
-    const warn = vi.fn();
-    expect(
-      loadAccessCredentials({ ...emptyConfig(), accessClientId: "id" }, warn),
-    ).toBeUndefined();
-    expect(warn).toHaveBeenCalledOnce();
+  it("treats public hostnames and malformed URLs as public", () => {
+    expect(isLocalAddress("https://room.example.com")).toBe(false);
+    expect(isLocalAddress("not a url")).toBe(false);
   });
 });
 
