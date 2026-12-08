@@ -1,16 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import {
-  ApiClient,
-  ApiError,
-  type AuthInfo,
-  type Group,
-  type Member,
-  type MeResponse,
-} from "./api";
+import { ApiClient, ApiError, type AuthInfo, type Group, type MeResponse } from "./api";
 import { AgentsView } from "./views/AgentsView";
 import { ChatView } from "./views/ChatView";
 import { DiagnosticsView } from "./views/DiagnosticsView";
-import { MembersView } from "./views/MembersView";
 import { SettingsView } from "./views/SettingsView";
 import { SkillsView } from "./views/SkillsView";
 import { TasksView } from "./views/TasksView";
@@ -25,7 +17,6 @@ type View =
   | "skills"
   | "proposals"
   | "tasks"
-  | "members"
   | "agents"
   | "users"
   | "settings"
@@ -36,7 +27,6 @@ const VIEW_TITLES: Record<Exclude<View, "chat">, { title: string; description: s
   threads: { title: "Thread", description: "从群消息派生出的独立执行线程" },
   skills: { title: "Skill Center", description: "可复用的工作区指令" },
   proposals: { title: "协作建议", description: "Agent 提出的帮助或任务建议" },
-  members: { title: "成员", description: "管理群组的用户与 Agent 成员" },
   agents: { title: "Agent", description: "注册 Agent、管理密钥与在线状态" },
   users: { title: "用户", description: "系统用户、角色与账号状态" },
   settings: { title: "设置", description: "群组信息与 AI 参与策略" },
@@ -57,13 +47,6 @@ function LogoDots() {
   );
 }
 
-function AgentStatus({ member }: { member: Member }) {
-  const online = member.online === true || member.status === "online";
-  return (
-    <span className={`status-dot ${online ? "on" : "off"}`} title={online ? "在线" : "离线"} />
-  );
-}
-
 export function App() {
   const api = useMemo(() => new ApiClient({ devEmail: localStorage.getItem(STORAGE_EMAIL) }), []);
   const [authMode, setAuthMode] = useState<AuthInfo["authMode"]>("dev");
@@ -72,12 +55,12 @@ export function App() {
   const [deleteTarget, setDeleteTarget] = useState<Group | null>(null);
   const [groupId, setGroupId] = useState<string | null>(localStorage.getItem(STORAGE_GROUP));
   const [view, setView] = useState<View>("chat");
-  const [members, setMembers] = useState<Member[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [toast, setToast] = useState("");
   const [email, setEmail] = useState(localStorage.getItem(STORAGE_EMAIL) ?? "");
   const [groupName, setGroupName] = useState("");
+  const [manageGroups, setManageGroups] = useState(false);
   // The boot probe starts before the login form is usable. If the user logs in
   // while it is still in flight, its 401 must not overwrite the fresh session.
   const authEpoch = useRef(0);
@@ -141,30 +124,6 @@ export function App() {
     };
   }, [api, loadGroups]);
 
-  useEffect(() => {
-    if (!groupId) {
-      setMembers([]);
-      return;
-    }
-    const currentGroupId = groupId;
-    let active = true;
-    setMembers([]);
-    const load = async () => {
-      try {
-        const result = await api.listMembers(currentGroupId);
-        if (active && groupId === currentGroupId) setMembers(result.members);
-      } catch {
-        // The chat view reports member errors; the sidebar stays quiet.
-      }
-    };
-    void load();
-    const timer = setInterval(() => void load(), 15_000);
-    return () => {
-      active = false;
-      clearInterval(timer);
-    };
-  }, [api, groupId]);
-
   const login = async () => {
     const epoch = ++authEpoch.current;
     setError("");
@@ -189,7 +148,6 @@ export function App() {
     setMe(null);
     setGroups([]);
     setGroupId(null);
-    setMembers([]);
   };
 
   const canDeleteGroup = (item: Group): boolean =>
@@ -197,6 +155,17 @@ export function App() {
     item.memberRole === "admin" ||
     me?.user.role === "owner" ||
     me?.user.role === "admin";
+
+  const toggleGroupArchive = async (item: Group) => {
+    setError("");
+    try {
+      await api.setGroupStatus(item.id, item.status === "archived" ? "active" : "archived");
+      await loadGroups();
+      notify(item.status === "archived" ? "群组已恢复" : "群组已归档");
+    } catch (err) {
+      onError(err);
+    }
+  };
 
   const removeGroup = async (item: Group) => {
     setError("");
@@ -277,8 +246,6 @@ export function App() {
     );
   }
 
-  const humans = members.filter((member) => member.memberType === "user");
-  const agents = members.filter((member) => member.memberType === "agent");
   const activeTitle = view === "chat" ? null : VIEW_TITLES[view];
 
   return (
@@ -358,17 +325,23 @@ export function App() {
                 CHANNELS
               </span>
               <button
-                className="icon-button small-icon"
-                title="成员管理"
-                aria-label="成员管理"
-                onClick={() => setView("members")}
+                className={`icon-button small-icon gear-button ${manageGroups ? "active" : ""}`}
+                title={manageGroups ? "退出群聊管理" : "群聊管理"}
+                aria-label={manageGroups ? "退出群聊管理" : "群聊管理"}
+                aria-pressed={manageGroups}
+                onClick={() => setManageGroups((current) => !current)}
               >
-                +
+                ⚙
               </button>
             </div>
             <div className="group-list">
               {groups.map((item) => (
-                <div key={item.id} className={`group-item ${item.id === groupId ? "active" : ""}`}>
+                <div
+                  key={item.id}
+                  className={`group-item ${item.id === groupId ? "active" : ""} ${
+                    item.status === "archived" ? "archived" : ""
+                  } ${manageGroups ? "managing" : ""}`}
+                >
                   <button
                     className="group-select"
                     onClick={() => {
@@ -387,18 +360,32 @@ export function App() {
                       </span>
                     </span>
                   </button>
-                  {canDeleteGroup(item) ? (
-                    <button
-                      className="group-delete"
-                      title="删除群组"
-                      aria-label={`删除群组 ${item.name}`}
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        setDeleteTarget(item);
-                      }}
-                    >
-                      删除
-                    </button>
+                  {manageGroups ? (
+                    <div className="group-manage">
+                      <button
+                        className="group-action"
+                        title={item.status === "archived" ? "恢复群组" : "归档群组"}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          void toggleGroupArchive(item);
+                        }}
+                      >
+                        {item.status === "archived" ? "恢复" : "归档"}
+                      </button>
+                      {canDeleteGroup(item) ? (
+                        <button
+                          className="group-action danger"
+                          title="删除群组"
+                          aria-label={`删除群组 ${item.name}`}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            setDeleteTarget(item);
+                          }}
+                        >
+                          删除
+                        </button>
+                      ) : null}
+                    </div>
                   ) : null}
                 </div>
               ))}
@@ -419,76 +406,10 @@ export function App() {
               <Button type="submit">创建</Button>
             </form>
           </section>
-
-          <section className="side-section">
-            <div className="section-head">
-              <h3>成员</h3>
-              <span className="eyebrow" aria-hidden="true">
-                HUMANS
-              </span>
-              <button className="icon-button small-icon" onClick={() => setView("members")}>
-                +
-              </button>
-            </div>
-            <div className="people-list">
-              {humans.map((member) => (
-                <div className="person" key={member.memberId}>
-                  <Avatar name={member.displayName} kind="user" size="sm" />
-                  <div className="person-text">
-                    <span className="name">
-                      {member.displayName}
-                      {member.memberId === me.user.id ? " (You)" : ""}
-                    </span>
-                    <span className="sub">{member.memberRole}</span>
-                  </div>
-                </div>
-              ))}
-              {humans.length === 0 && <p className="muted small">暂无成员</p>}
-            </div>
-          </section>
-
-          <section className="side-section">
-            <div className="section-head">
-              <h3>Agent</h3>
-              <span className="eyebrow" aria-hidden="true">
-                AGENTS
-              </span>
-              <button className="icon-button small-icon" onClick={() => setView("agents")}>
-                +
-              </button>
-            </div>
-            <div className="people-list">
-              {agents.map((member) => (
-                <div className="person" key={member.memberId}>
-                  <Avatar
-                    name={member.displayName}
-                    kind="agent"
-                    size="sm"
-                    online={member.online === true || member.status === "online"}
-                  />
-                  <div className="person-text">
-                    <span className="name">{member.displayName}</span>
-                    <span className="sub">{member.status || member.memberRole}</span>
-                  </div>
-                  <AgentStatus member={member} />
-                  <button
-                    className="icon-button small-icon"
-                    title="Agent 管理"
-                    aria-label="Agent 管理"
-                    onClick={() => setView("agents")}
-                  >
-                    ⚙
-                  </button>
-                </div>
-              ))}
-              {agents.length === 0 && <p className="muted small">暂无 Agent</p>}
-            </div>
-          </section>
         </div>
 
         <footer className="side-footer">
           <div className="manage-links">
-            <button onClick={() => setView("members")}>成员</button>
             <button onClick={() => setView("agents")}>Agent</button>
             <button onClick={() => setView("users")}>用户</button>
             <button onClick={() => setView("settings")}>设置</button>
@@ -553,9 +474,6 @@ export function App() {
               )}
               {group && view === "tasks" && (
                 <TasksView api={api} group={group} onError={onError} notify={notify} />
-              )}
-              {group && view === "members" && (
-                <MembersView api={api} group={group} me={me.user} onError={onError} />
               )}
               {group && view === "agents" && (
                 <AgentsView api={api} me={me.user} onError={onError} notify={notify} />

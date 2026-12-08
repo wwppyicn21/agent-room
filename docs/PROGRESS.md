@@ -1546,3 +1546,22 @@ supported`；profile 本身带 `yaml`，插件 `dependencies` 也声明了 `yaml
   `GET /agent-room/api/config` 已返回 `roomBaseUrls`，`/state` 返回 `tokenFileValid: true`，
   `connected: true` 且 5 条映射保持；同步 profile 的 `client.js` 后浏览器模块包 rev 更新。
 - 版本 0.1.13。
+
+## 2026-12-09：Web——成员管理移到聊天右侧栏 + 群聊管理模式
+
+用户要求（2026-12-09）：借鉴 bothouse 的右侧成员栏；隐藏常显删除按钮，把群组标题右上角
+“+”改为齿轮，进入群聊管理后每行显示“归档 / 删除”。
+
+- 成员管理从独立“成员”页移到聊天右侧栏（`views/MemberRail.tsx`）：用户/Agent 分组、
+  在线点、角色标签；管理员可添加成员（候选下拉）、改角色、移除（带确认框）；成员栏可收起
+  并记忆在 `localStorage`；归档群显示只读提示。删除 `MembersView.tsx` 与侧栏成员/Agent 区块。
+- 侧栏群组标题旁的按钮改为齿轮（`.gear-button`，`aria-pressed`）：进入管理模式后每行显示
+  “归档/恢复”（按权限）与“删除”，退出后按钮隐藏；归档群行置灰、副标题显示 `archived`。
+- 服务端：`apps/server/src/modules/groups.ts` 新增 `setGroupStatus(ctx, {groupId, actorUserId, status})`
+  （群管理员 + 可写用户；同状态幂等；事务内更新 status/updatedAt、追加 `group.updated`
+  事件与 `group.archive`/`group.restore` 审计）；`PATCH /api/v1/groups/:id` 接受
+  `status: "active" | "archived"`；归档群写消息仍由 `requireActiveGroup` 拒绝。
+- 聊天页：归档群显示顶部横幅并禁用输入框/发送按钮。
+- 验证：`pnpm test`（58 files / 387 tests）、`pnpm typecheck`、`pnpm lint`、`pnpm format:check`、
+  `pnpm --filter @room/web build`；8787 实测 `PATCH` 归档 → 发消息 403 → 恢复；
+  Playwright 1440×900 截图确认右栏、管理模式与归档态。

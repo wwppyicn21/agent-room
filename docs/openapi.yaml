@@ -160,6 +160,7 @@ paths:
                 name: { type: string, maxLength: 120 }
                 description: { type: string, maxLength: 2000, nullable: true }
                 settings: { type: object }
+                status: { type: string, enum: [active, archived] }
       responses:
         "200": { description: Updated group }
         "403": { $ref: "#/components/responses/Error" }

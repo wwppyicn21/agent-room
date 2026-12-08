@@ -6,6 +6,7 @@ import {
   addMember,
   createGroup,
   removeMember,
+  setGroupStatus,
   updateGroupAISettings,
 } from "../src/modules/groups.js";
 import { listMessages, postMessage } from "../src/modules/messages.js";
@@ -282,6 +283,61 @@ describe("groups: membership lifecycle", () => {
         memberRole: "admin",
       }),
     ).toThrow(ValidationError);
+  });
+
+  it("archives and restores a group with events and audit rows", () => {
+    const { ctx } = room;
+    const owner = seedUser(ctx, "owner", "owner");
+    const groupId = seedGroup(ctx, owner);
+
+    const archived = setGroupStatus(ctx, { groupId, actorUserId: owner, status: "archived" });
+    expect(archived.status).toBe("archived");
+    expect(() =>
+      postMessage(ctx, { groupId, actor: { type: "user", id: owner }, content: "archived" }),
+    ).toThrow(ForbiddenError);
+    expect(
+      ctx.db.select().from(auditLogs).where(eq(auditLogs.action, "group.archive")).all(),
+    ).toHaveLength(1);
+    const archiveEvent = ctx.db
+      .select()
+      .from(events)
+      .where(eq(events.type, "group.updated"))
+      .all()
+      .at(-1);
+    expect(archiveEvent?.payload).toContain('"archived"');
+    // Archiving twice is idempotent and records nothing new.
+    expect(setGroupStatus(ctx, { groupId, actorUserId: owner, status: "archived" }).status).toBe(
+      "archived",
+    );
+    expect(
+      ctx.db.select().from(auditLogs).where(eq(auditLogs.action, "group.archive")).all(),
+    ).toHaveLength(1);
+
+    const restored = setGroupStatus(ctx, { groupId, actorUserId: owner, status: "active" });
+    expect(restored.status).toBe("active");
+    expect(
+      postMessage(ctx, { groupId, actor: { type: "user", id: owner }, content: "back" }).seq,
+    ).toBeGreaterThan(0);
+    expect(
+      ctx.db.select().from(auditLogs).where(eq(auditLogs.action, "group.restore")).all(),
+    ).toHaveLength(1);
+  });
+
+  it("only group managers may archive a group", () => {
+    const { ctx } = room;
+    const owner = seedUser(ctx, "owner", "owner");
+    const groupId = seedGroup(ctx, owner);
+    const member = seedUser(ctx, "member");
+    addMember(ctx, {
+      groupId,
+      actorUserId: owner,
+      memberType: "user",
+      memberId: member,
+      memberRole: "member",
+    });
+    expect(() => setGroupStatus(ctx, { groupId, actorUserId: member, status: "archived" })).toThrow(
+      ForbiddenError,
+    );
   });
 
   it("blocks writes to an archived group", () => {

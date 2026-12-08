@@ -382,6 +382,46 @@ export function removeMember(
   }
 }
 
+/**
+ * Archive or restore a group. Archiving is reversible and keeps every row;
+ * writes to the group are refused while it is archived.
+ */
+export function setGroupStatus(
+  ctx: RoomContext,
+  input: { groupId: string; actorUserId: string; status: "active" | "archived" },
+): GroupRow {
+  requireGroupManager(ctx.db, input.groupId, { type: "user", id: input.actorUserId });
+  requireWriteUser(ctx.db, input.actorUserId);
+  const current = getGroup(ctx, input.groupId);
+  if (current.status === input.status) return current;
+  const now = ctx.now();
+  const archived = input.status === "archived";
+  return ctx.db.transaction((transaction) => {
+    const db = transaction as unknown as RoomDb;
+    db.update(groups)
+      .set({ status: input.status, updatedAt: now })
+      .where(eq(groups.id, input.groupId))
+      .run();
+    appendEvent(db, {
+      type: "group.updated",
+      actor: { type: "user", id: input.actorUserId },
+      groupId: input.groupId,
+      payload: { status: input.status },
+      createdAt: now,
+    });
+    recordAudit(db, {
+      actorType: "user",
+      actorId: input.actorUserId,
+      action: archived ? "group.archive" : "group.restore",
+      targetType: "group",
+      targetId: input.groupId,
+      metadata: { status: input.status },
+      createdAt: now,
+    });
+    return db.select().from(groups).where(eq(groups.id, input.groupId)).get()!;
+  });
+}
+
 export function updateGroupAISettings(
   ctx: RoomContext,
   input: { groupId: string; actorUserId: string; settings: GroupAISettings },

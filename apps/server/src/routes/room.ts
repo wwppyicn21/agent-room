@@ -14,6 +14,7 @@ import {
   listGroupsForAgent,
   listGroupsForUser,
   removeMember,
+  setGroupStatus,
   updateGroup,
   updateMemberRole,
 } from "../modules/groups.js";
@@ -205,6 +206,7 @@ const updateGroupBody = z.object({
   name: z.string().trim().min(1).max(120).optional(),
   description: z.string().trim().max(2000).nullish(),
   settings: groupAISettingsSchema.optional(),
+  status: z.enum(["active", "archived"]).optional(),
 });
 
 const addMemberBody = z.object({
@@ -332,6 +334,15 @@ export function registerRoomRoutes(app: FastifyInstance, deps: RoomRouteDependen
     const actor = actorOf(request);
     const { groupId } = params<{ groupId: string }>(request);
     const body = parseBody(updateGroupBody, request.body);
+    if (body.status !== undefined) {
+      return {
+        group: setGroupStatus(ctx, {
+          groupId,
+          actorUserId: actor.id,
+          status: body.status,
+        }),
+      };
+    }
     return {
       group: updateGroup(ctx, {
         groupId,

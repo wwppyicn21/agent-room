@@ -4,6 +4,7 @@ import { RealtimeClient } from "../realtime";
 import { mergeMessages, removeById } from "../state";
 import { Avatar, Button, ConfirmDialog, Empty } from "../ui";
 import { formatTime } from "../format";
+import { MemberRail } from "./MemberRail";
 
 function payloadObject(value: unknown): Record<string, unknown> {
   if (typeof value === "string") {
@@ -18,6 +19,8 @@ function payloadObject(value: unknown): Record<string, unknown> {
   }
   return typeof value === "object" && value !== null ? (value as Record<string, unknown>) : {};
 }
+
+const RAIL_STORAGE_KEY = "agentroom.membersRail";
 
 interface ChatViewProps {
   api: ApiClient;
@@ -38,6 +41,7 @@ export function ChatView({ api, me, group, notify, onError, onDebug }: ChatViewP
   const [sending, setSending] = useState(false);
   const [state, setState] = useState<"connecting" | "open" | "closed">("connecting");
   const [connectionError, setConnectionError] = useState<string | null>(null);
+  const [railOpen, setRailOpen] = useState(() => localStorage.getItem(RAIL_STORAGE_KEY) !== "0");
   const [eventCursor, setEventCursor] = useState<number | null>(null);
   const [olderCursor, setOlderCursor] = useState<number | null>(null);
   const onErrorRef = useRef(onError);
@@ -177,7 +181,7 @@ export function ChatView({ api, me, group, notify, onError, onDebug }: ChatViewP
   const send = async (event: { preventDefault: () => void }) => {
     event.preventDefault();
     const content = input.trim();
-    if (!content || sending) return;
+    if (!content || sending || group.status === "archived") return;
     setSending(true);
     try {
       const result = await api.postMessage(group.id, {
@@ -259,152 +263,226 @@ export function ChatView({ api, me, group, notify, onError, onDebug }: ChatViewP
             <span className={`dot ${state === "open" ? "online" : "off"}`} />
             {state === "open" ? "实时已连接" : "连接中…"}
           </span>
+          <button
+            className={`btn btn-ghost rail-toggle ${railOpen ? "active" : ""}`}
+            type="button"
+            aria-pressed={railOpen}
+            title={railOpen ? "收起成员栏" : "打开成员栏"}
+            onClick={() => {
+              setRailOpen((current) => {
+                const next = !current;
+                localStorage.setItem(RAIL_STORAGE_KEY, next ? "1" : "0");
+                return next;
+              });
+            }}
+          >
+            <svg
+              className="rail-toggle-icon"
+              viewBox="0 0 16 16"
+              width="13"
+              height="13"
+              aria-hidden="true"
+            >
+              <circle cx="5.5" cy="5" r="2.4" fill="none" stroke="currentColor" strokeWidth="1.3" />
+              <path
+                d="M1.5 13.2c0-2.1 1.8-3.4 4-3.4s4 1.3 4 3.4"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.3"
+                strokeLinecap="round"
+              />
+              <circle
+                cx="11.3"
+                cy="5.6"
+                r="1.9"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.2"
+              />
+              <path
+                d="M10.4 9.6c2.2-.2 4 1.1 4.1 3.2"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.2"
+                strokeLinecap="round"
+              />
+            </svg>
+            成员 {members.length > 0 ? members.length : ""}
+          </button>
           <button className="btn btn-ghost" type="button" onClick={onDebug}>
             Debug
           </button>
         </div>
       </div>
-      <div className="chat-main">
-        <div
-          className="messages"
-          ref={listRef}
-          onScroll={() => {
-            const el = listRef.current;
-            if (!el) return;
-            stickRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
-          }}
-        >
-          {state !== "open" && connectionError && (
-            <div className="chat-connection-warning">{connectionError}</div>
-          )}
-          {olderCursor !== null && (
-            <button
-              className="link small load-earlier"
-              onClick={() => {
-                const cursor = olderCursor;
-                if (cursor === null) return;
-                const el = listRef.current;
-                const previousHeight = el?.scrollHeight ?? 0;
-                const previousTop = el?.scrollTop ?? 0;
-                const olderGroupId = group.id;
-                void api
-                  .listMessages(olderGroupId, { limit: 50, before: cursor })
-                  .then((page) => {
-                    if (groupIdRef.current !== olderGroupId) return;
-                    setMessages((current) => mergeMessages(page.items, current));
-                    setOlderCursor(page.nextCursor);
-                    requestAnimationFrame(() => {
-                      if (!el || groupIdRef.current !== olderGroupId) return;
-                      el.scrollTop = previousTop + (el.scrollHeight - previousHeight);
-                      stickRef.current = false;
-                    });
-                  })
-                  .catch(onErrorRef.current);
-              }}
-            >
-              加载更早消息
-            </button>
-          )}
-          {messages.length === 0 && <Empty>还没有消息。向 Agent 打个招呼吧。</Empty>}
-          {messages.map((message) => {
-            const senderName = nameOf(message);
-            const kind =
-              message.senderType === "agent"
-                ? "agent"
-                : message.senderType === "system"
-                  ? "system"
-                  : "user";
-            return (
-              <article key={message.id} className={`message ${message.senderType}`}>
-                <Avatar
-                  name={senderName}
-                  kind={kind}
-                  size="md"
-                  online={kind === "agent" ? presence.has(message.senderId) : undefined}
-                />
-                <div className="message-body">
-                  <header>
-                    <strong>{senderName}</strong>
-                    <span className={`role-tag ${kind}`}>
-                      {kind === "system" ? "system" : kind}
-                    </span>
-                    <span className="time">{formatTime(message.createdAt)}</span>
-                    {message.senderType !== "system" && (
-                      <span className="message-actions">
-                        <button className="link small" onClick={() => setReplyTo(message)}>
-                          回复
-                        </button>
-                        {(message.senderId === me.id ||
-                          me.role === "owner" ||
-                          me.role === "admin") && (
-                          <button className="link small" onClick={() => setDeleteTarget(message)}>
-                            删除
-                          </button>
-                        )}
-                      </span>
-                    )}
-                  </header>
-                  {message.replyToMessageId && (
-                    <div className="reply-quote">
-                      {(() => {
-                        const original = messages.find(
-                          (item) => item.id === message.replyToMessageId,
-                        );
-                        return original ? <>回复 {nameOf(original)}</> : <>回复「较早的消息」</>;
-                      })()}
-                    </div>
-                  )}
-                  <div className="bubble">{message.content}</div>
-                  {message.hop > 0 && <div className="muted tiny">hop {message.hop}</div>}
-                </div>
-              </article>
-            );
-          })}
-          <div ref={bottomRef} />
+      {group.status === "archived" && (
+        <div className="chat-archived">
+          该群组已归档，只能浏览历史消息；在左侧「群聊管理」（⚙）中恢复后才能继续发言。
         </div>
-        <form className="composer" onSubmit={(event) => void send(event)}>
-          {replyTo && (
-            <div className="reply-bar">
-              回复 {nameOf(replyTo)}：{replyTo.content.slice(0, 60)}
-              <button type="button" className="link" onClick={() => setReplyTo(null)}>
-                取消
-              </button>
-            </div>
-          )}
-          <div className="mention-row">
-            <span className="muted small">Mention</span>
-            {onlineAgents.map((member) => (
+      )}
+      <div className="chat-body">
+        <div className="chat-main">
+          <div
+            className="messages"
+            ref={listRef}
+            onScroll={() => {
+              const el = listRef.current;
+              if (!el) return;
+              stickRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+            }}
+          >
+            {state !== "open" && connectionError && (
+              <div className="chat-connection-warning">{connectionError}</div>
+            )}
+            {olderCursor !== null && (
               <button
-                key={member.memberId}
-                type="button"
-                className="mention-chip"
-                onClick={() => insertMention(member.displayName)}
+                className="link small load-earlier"
+                onClick={() => {
+                  const cursor = olderCursor;
+                  if (cursor === null) return;
+                  const el = listRef.current;
+                  const previousHeight = el?.scrollHeight ?? 0;
+                  const previousTop = el?.scrollTop ?? 0;
+                  const olderGroupId = group.id;
+                  void api
+                    .listMessages(olderGroupId, { limit: 50, before: cursor })
+                    .then((page) => {
+                      if (groupIdRef.current !== olderGroupId) return;
+                      setMessages((current) => mergeMessages(page.items, current));
+                      setOlderCursor(page.nextCursor);
+                      requestAnimationFrame(() => {
+                        if (!el || groupIdRef.current !== olderGroupId) return;
+                        el.scrollTop = previousTop + (el.scrollHeight - previousHeight);
+                        stickRef.current = false;
+                      });
+                    })
+                    .catch(onErrorRef.current);
+                }}
               >
-                @{member.displayName}
+                加载更早消息
               </button>
-            ))}
-            {onlineAgents.length === 0 && <span className="muted small">暂无在线 Agent</span>}
+            )}
+            {messages.length === 0 && <Empty>还没有消息。向 Agent 打个招呼吧。</Empty>}
+            {messages.map((message) => {
+              const senderName = nameOf(message);
+              const kind =
+                message.senderType === "agent"
+                  ? "agent"
+                  : message.senderType === "system"
+                    ? "system"
+                    : "user";
+              return (
+                <article key={message.id} className={`message ${message.senderType}`}>
+                  <Avatar
+                    name={senderName}
+                    kind={kind}
+                    size="md"
+                    online={kind === "agent" ? presence.has(message.senderId) : undefined}
+                  />
+                  <div className="message-body">
+                    <header>
+                      <strong>{senderName}</strong>
+                      <span className={`role-tag ${kind}`}>
+                        {kind === "system" ? "system" : kind}
+                      </span>
+                      <span className="time">{formatTime(message.createdAt)}</span>
+                      {message.senderType !== "system" && (
+                        <span className="message-actions">
+                          <button className="link small" onClick={() => setReplyTo(message)}>
+                            回复
+                          </button>
+                          {(message.senderId === me.id ||
+                            me.role === "owner" ||
+                            me.role === "admin") && (
+                            <button className="link small" onClick={() => setDeleteTarget(message)}>
+                              删除
+                            </button>
+                          )}
+                        </span>
+                      )}
+                    </header>
+                    {message.replyToMessageId && (
+                      <div className="reply-quote">
+                        {(() => {
+                          const original = messages.find(
+                            (item) => item.id === message.replyToMessageId,
+                          );
+                          return original ? <>回复 {nameOf(original)}</> : <>回复「较早的消息」</>;
+                        })()}
+                      </div>
+                    )}
+                    <div className="bubble">{message.content}</div>
+                    {message.hop > 0 && <div className="muted tiny">hop {message.hop}</div>}
+                  </div>
+                </article>
+              );
+            })}
+            <div ref={bottomRef} />
           </div>
-          <div className="composer-row">
-            <textarea
-              ref={inputRef}
-              className="input textarea"
-              value={input}
-              placeholder={`以 ${me.displayName} 的身份发言…`}
-              rows={2}
-              onChange={(event) => setInput(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === "Enter" && !event.shiftKey) {
-                  event.preventDefault();
-                  void send(event);
+          <form className="composer" onSubmit={(event) => void send(event)}>
+            {replyTo && (
+              <div className="reply-bar">
+                回复 {nameOf(replyTo)}：{replyTo.content.slice(0, 60)}
+                <button type="button" className="link" onClick={() => setReplyTo(null)}>
+                  取消
+                </button>
+              </div>
+            )}
+            <div className="mention-row">
+              <span className="muted small">Mention</span>
+              {onlineAgents.map((member) => (
+                <button
+                  key={member.memberId}
+                  type="button"
+                  className="mention-chip"
+                  onClick={() => insertMention(member.displayName)}
+                >
+                  @{member.displayName}
+                </button>
+              ))}
+              {onlineAgents.length === 0 && <span className="muted small">暂无在线 Agent</span>}
+            </div>
+            <div className="composer-row">
+              <textarea
+                ref={inputRef}
+                className="input textarea"
+                value={input}
+                placeholder={
+                  group.status === "archived"
+                    ? "群组已归档，无法发言"
+                    : `以 ${me.displayName} 的身份发言…`
                 }
-              }}
-            />
-            <Button variant="primary" type="submit" disabled={sending || !input.trim()}>
-              {sending ? "发送中…" : "发送"}
-            </Button>
-          </div>
-        </form>
+                disabled={group.status === "archived"}
+                rows={2}
+                onChange={(event) => setInput(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" && !event.shiftKey) {
+                    event.preventDefault();
+                    void send(event);
+                  }
+                }}
+              />
+              <Button
+                variant="primary"
+                type="submit"
+                disabled={sending || !input.trim() || group.status === "archived"}
+              >
+                {sending ? "发送中…" : "发送"}
+              </Button>
+            </div>
+          </form>
+        </div>
+        {railOpen ? (
+          <MemberRail
+            api={api}
+            group={group}
+            me={me}
+            onError={onError}
+            onClose={() => {
+              setRailOpen(false);
+              localStorage.setItem(RAIL_STORAGE_KEY, "0");
+            }}
+          />
+        ) : null}
       </div>
       <ConfirmDialog
         open={deleteTarget !== null}

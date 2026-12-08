@@ -499,6 +499,10 @@ export class ApiClient {
     return this.delete(`/api/v1/groups/${groupId}`);
   }
 
+  setGroupStatus(groupId: string, status: "active" | "archived"): Promise<{ group: Group }> {
+    return this.patch(`/api/v1/groups/${groupId}`, { status });
+  }
+
   getGroup(groupId: string): Promise<{ group: Group }> {
     return this.get(`/api/v1/groups/${groupId}`);
   }
