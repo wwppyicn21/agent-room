@@ -1482,3 +1482,20 @@ supported`；profile 本身带 `yaml`，插件 `dependencies` 也声明了 `yaml
 - 按固定键写入 `token.json`（0600）后自动恢复，经 `https://room.wwppyicn21.date` 2 秒内 `connected: true`，
   `access {publicTarget:true, configured:true, source:"file", active:true}`；
 - 切回 `http://127.0.0.1:8787` 后立即恢复本机连接，`access.active:false`。
+
+## 2026-12-08：插件设置改由设置页管理（0.1.9）
+
+用户反馈“配置文件要由插件自己管理，用户通过插件的设置页面设置，直接编辑容易出事”，
+完成以下调整：
+
+- DSH `Config` 缩到引导项 `enabled`/`dataDir`；运行设置（Room URL、映射、策略、限额、
+  agent key 路径）全部在插件自己的 `<dataDir>/config.yml`。
+- Host 新增同源接口：`GET /agent-room/api/config`、`POST /agent-room/api/config`
+  （JSON `{config:{…}}`，写 config.yml 并立即应用）、`POST /agent-room/api/token`
+  （`{clientId, clientSecret}` → `token.json` 0600，立即重连）。`GET /agent-room/api/state`
+  保持只读运行状态。
+- Client 设置页改为直接读写上述接口（不再经 `configForms`/profile patch），新增
+  **Cloudflare Access** 卡片与 **Advanced** 卡片；Runtime 卡片保留。
+- 移除 `publicKey` 运行时字段与 patch 回写逻辑；公钥仍从 `/agent-room/api/state` 读取。
+- 测试：plugin `9 files / 117 tests`，全仓 `58 files / 385 tests`；lint/typecheck/format 通过。
+- 版本 0.1.9；bundle 构建 `lib/index.js`（`yaml` 仍为 external，依赖由 plugin 声明）。

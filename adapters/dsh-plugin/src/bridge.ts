@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { appendFileSync, existsSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, existsSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   AgentClient,
@@ -15,12 +15,7 @@ import {
   type TaskCancelCommand,
   type WebSocketLike,
 } from "@room/agent-sdk";
-import {
-  type PluginConfig,
-  assertMappings,
-  defaultDataDir,
-  resolvePluginConfig,
-} from "./config.js";
+import { assertMappings, defaultDataDir } from "./config.js";
 import {
   isLocalAddress,
   loadTokenFile,
@@ -30,10 +25,16 @@ import {
 } from "./access.js";
 import { ensureAgentKey, publicKeyPem, type AgentKeyPair } from "./keys.js";
 import {
+  CONFIG_FILE_FIELDS,
+  DEFAULT_SETTINGS,
+  cloneSettings,
   configFileMtime,
   configFilePath,
   ensureOwnConfig,
+  mergeSettings,
   readOwnConfig,
+  writeOwnConfig,
+  type PluginSettings,
 } from "./settings.js";
 import { DeliveryStore, isTerminalTurnState, type PendingTurnRecord } from "./store.js";
 
@@ -240,8 +241,14 @@ export const ROOM_BACKGROUND_VERSION = 3;
  * leases and acks stay in @room/agent-sdk; this class only maps deliveries to
  * prompts, extracts the public assistant output and posts it back.
  */
+/** Constructor input: DSH bootstrap values plus optional legacy settings seed. */
+export type RoomBridgeInput = Partial<PluginSettings> & { enabled?: boolean; dataDir?: string };
+
 export class RoomBridge {
-  private config: PluginConfig;
+  private config: PluginSettings;
+  private readonly bootstrapEnabled: boolean;
+  private readonly seed: Partial<PluginSettings>;
+  private readonly dataDir: string;
   private readonly configPath: string;
   private configFileMtimeMs: number | null = null;
   private configFileError: string | null = null;
@@ -278,13 +285,28 @@ export class RoomBridge {
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private disposeSessionEvents: (() => void) | void = undefined;
 
-  constructor(config: Partial<PluginConfig>, deps: BridgeDeps) {
-    this.config = resolvePluginConfig(config);
+  constructor(config: RoomBridgeInput, deps: BridgeDeps) {
+    const { enabled, dataDir, ...rawSettings } = config;
+    this.bootstrapEnabled = enabled ?? true;
+    // DSH may still carry legacy keys from older plugin versions in its
+    // profile patch (publicKey, groups, …). They are not settings any more:
+    // keep only known keys and fall back to defaults if the seed is invalid.
+    this.seed = Object.fromEntries(
+      CONFIG_FILE_FIELDS.filter((key) => key in rawSettings).map((key) => [
+        key,
+        (rawSettings as Record<string, unknown>)[key],
+      ]),
+    ) as Partial<PluginSettings>;
+    try {
+      this.config = mergeSettings(DEFAULT_SETTINGS, this.seed);
+    } catch {
+      this.config = cloneSettings(DEFAULT_SETTINGS);
+    }
     this.deps = deps;
     this.logger = deps.ctx.logger;
-    const dataDir = this.config.dataDir || defaultDataDir();
-    this.configPath = configFilePath(dataDir);
-    this.store = new DeliveryStore(join(dataDir, "deliveries.json"));
+    this.dataDir = dataDir?.trim() ? dataDir.trim() : defaultDataDir();
+    this.configPath = configFilePath(this.dataDir);
+    this.store = new DeliveryStore(join(this.dataDir, "deliveries.json"));
   }
 
   get deliveryStore(): DeliveryStore {
@@ -292,12 +314,12 @@ export class RoomBridge {
   }
 
   get dataDirectory(): string {
-    return this.config.dataDir || defaultDataDir();
+    return this.dataDir;
   }
 
   status(): BridgeStatus {
     return {
-      enabled: this.config.enabled,
+      enabled: this.bootstrapEnabled,
       connected: this.connected,
       agentId: this.agentId,
       fingerprint: this.keys?.fingerprint ?? null,
@@ -388,11 +410,60 @@ export class RoomBridge {
     };
   }
 
+  /** Runtime settings for the plugin's own settings form (no secrets). */
+  readSettings(): PluginSettings {
+    return { ...this.config, groups: this.config.groups.map((group) => ({ ...group })) };
+  }
+
+  /** Writes config.yml and applies it immediately (no restart, no DSH config write). */
+  updateSettings(patch: unknown): PluginSettings {
+    const next = mergeSettings(this.config, patch);
+    assertMappings(next.groups);
+    writeOwnConfig(this.configPath, next);
+    this.configFileMtimeMs = configFileMtime(this.configPath);
+    this.configFileError = null;
+    this.applyConfig(next);
+    return this.readSettings();
+  }
+
+  /** Stores the Cloudflare Access service token in <dataDir>/token.json and reconnects. */
+  saveAccessToken(clientId: string, clientSecret: string): void {
+    const id = clientId.trim();
+    const secret = clientSecret.trim();
+    if (!id || !secret) {
+      throw new Error("both CF-Access-Client-Id and CF-Access-Client-Secret are required");
+    }
+    const path = tokenFilePath(this.dataDir);
+    writeFileSync(
+      path,
+      `${JSON.stringify({ "CF-Access-Client-Id": id, "CF-Access-Client-Secret": secret }, null, 2)}\n`,
+      { encoding: "utf8", mode: 0o600 },
+    );
+    if (process.platform !== "win32") chmodSync(path, 0o600);
+    this.accessTokenError = null;
+    if (this.started && !this.stopped) this.reconnectNow();
+  }
+
+  private reconnectNow(): void {
+    if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
+    this.reconnectTimer = null;
+    this.connected = false;
+    const client = this.client;
+    this.client = null;
+    try {
+      client?.close();
+    } catch {
+      // ignore close errors; reconnect below
+    }
+    this.reconnectAttempts = 0;
+    this.scheduleReconnect();
+  }
+
   async start(): Promise<void> {
     if (this.started) return;
     this.started = true;
-    if (!this.config.enabled) {
-      this.logger.info("agent-room: plugin disabled by configuration");
+    if (!this.bootstrapEnabled) {
+      this.logger.info("agent-room: plugin disabled by DSH bootstrap configuration");
       return;
     }
     this.loadOwnConfiguration();
@@ -432,12 +503,6 @@ export class RoomBridge {
     this.logger.info(
       `agent-room: identity fingerprint ${this.keys.fingerprint} (key stored locally)`,
     );
-    const publicKeyPem = this.keys.publicKey.export({ type: "spki", format: "pem" }).toString();
-    if (publicKeyPem.trim() !== this.config.publicKey.trim()) {
-      // The settings page shows the public half; persist it once so it survives
-      // restarts. The write may reload this plugin, so it is fire-and-forget.
-      this.deps.publishPublicKey?.(publicKeyPem);
-    }
     this.disposeSessionEvents = this.deps.ctx.on("session/event", (session, event) =>
       this.handleSessionEvent(session.id, event),
     );
@@ -450,10 +515,10 @@ export class RoomBridge {
   /** Load config.yml into `this.config`, creating it with the bootstrapped values. */
   private loadOwnConfiguration(): void {
     try {
-      if (ensureOwnConfig(this.configPath, this.config)) {
+      if (ensureOwnConfig(this.configPath, this.seed)) {
         this.logger.info(`agent-room: created plugin configuration at ${this.configPath}`);
       }
-      this.config = readOwnConfig(this.configPath, this.config);
+      this.config = readOwnConfig(this.configPath);
       this.configFileMtimeMs = configFileMtime(this.configPath);
       this.configFileError = null;
     } catch (error) {
@@ -474,7 +539,7 @@ export class RoomBridge {
     }
     if (this.configFileMtimeMs !== null && mtimeMs === this.configFileMtimeMs) return;
     try {
-      const next = readOwnConfig(this.configPath, this.config);
+      const next = readOwnConfig(this.configPath);
       this.configFileError = null;
       this.configFileMtimeMs = mtimeMs;
       this.applyConfig(next);
@@ -487,7 +552,7 @@ export class RoomBridge {
   }
 
   /** Applies a freshly loaded configuration and reconnects when the base URL moved. */
-  private applyConfig(next: PluginConfig): void {
+  private applyConfig(next: PluginSettings): void {
     assertMappings(next.groups);
     const urlChanged = next.roomBaseUrl !== this.config.roomBaseUrl;
     this.config = next;

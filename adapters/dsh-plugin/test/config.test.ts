@@ -1,66 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { Config, assertMappings, resolvePluginConfig } from "../src/config.js";
+import { Config, assertMappings, defaultDataDir } from "../src/config.js";
 
-describe("plugin config", () => {
-  it("exposes the settings-editable fields as volatile", () => {
-    const dict = (Config as unknown as { dict: Record<string, { meta?: { volatile?: boolean } }> })
-      .dict;
-    expect(dict.roomBaseUrl.meta?.volatile).toBe(true);
-    expect(dict.groups.meta?.volatile).toBe(true);
-    expect(dict.defaultWorkspaceId.meta?.volatile).toBe(true);
-  });
-
-  it("resolves accessor values from volatile fields", () => {
-    const resolved = resolvePluginConfig({
-      roomBaseUrl: { get: () => "http://127.0.0.1:9999" },
-      groups: { get: () => [{ groupId: "grp_1", sessionId: "session-1", label: "main" }] },
-    } as never);
-    expect(resolved.roomBaseUrl).toBe("http://127.0.0.1:9999");
-    expect(resolved.groups).toEqual([{ groupId: "grp_1", sessionId: "session-1", label: "main" }]);
-  });
-
-  it("resolves accessor values for the session-creation switches", () => {
-    const resolved = resolvePluginConfig({
-      sessionCreationPolicy: { get: () => "explicit" },
-      autoMapNewGroups: { get: () => true },
-      defaultWorkspace: { get: () => "D:/WorkSpace/agent-room" },
-    } as never);
-    expect(resolved.sessionCreationPolicy).toBe("explicit");
-    expect(resolved.autoMapNewGroups).toBe(true);
-    expect(resolved.defaultWorkspace).toBe("D:/WorkSpace/agent-room");
-
-    const disabled = resolvePluginConfig({
-      sessionCreationPolicy: "never",
-      autoMapNewGroups: { get: () => false },
-    } as never);
-    expect(disabled.sessionCreationPolicy).toBe("never");
-    expect(disabled.autoMapNewGroups).toBe(false);
-  });
-
-  it("unwraps every volatile field instead of reading its accessor", () => {
-    const dict = (Config as unknown as { dict: Record<string, { meta?: { volatile?: boolean } }> })
-      .dict;
-    const samples: Record<string, unknown> = {
-      roomBaseUrl: "https://room.example.com",
-      groups: [{ groupId: "grp_1", sessionId: "session-1", label: "main" }],
-      publicKey: "PUBLIC",
-      defaultWorkspace: "/workspace",
-      defaultWorkspaceId: "ws_1",
-      sessionCreationPolicy: "explicit",
-      autoMapNewGroups: true,
-    };
-    for (const [key, schema] of Object.entries(dict)) {
-      if (!schema.meta?.volatile) continue;
-      // A new volatile field must get a sample here; otherwise this test fails
-      // instead of silently skipping the field.
-      expect(samples, `volatile field ${key} needs a sample`).toHaveProperty(key);
-    }
-    const accessorInput: Record<string, unknown> = {};
-    for (const key of Object.keys(samples)) accessorInput[key] = { get: () => samples[key] };
-    const resolved = resolvePluginConfig(accessorInput as never) as unknown as Record<string, unknown>;
-    for (const [key, value] of Object.entries(samples)) {
-      expect(resolved[key], key).toEqual(value);
-    }
+describe("DSH bootstrap config", () => {
+  it("only exposes the data directory and the enabled switch", () => {
+    const dict = (Config as unknown as { dict: Record<string, unknown> }).dict;
+    expect(Object.keys(dict).sort()).toEqual(["dataDir", "enabled"]);
+    expect(Object.values(dict).some((schema) => (schema as { meta?: { volatile?: boolean } }).meta?.volatile)).toBe(false);
   });
 
   it("rejects one session mapped to two groups", () => {
@@ -70,5 +15,20 @@ describe("plugin config", () => {
         { groupId: "grp_2", sessionId: "session-1", label: "" },
       ]),
     ).toThrow(/session/);
+  });
+
+  it("rejects duplicate groups", () => {
+    expect(() =>
+      assertMappings([
+        { groupId: "grp_1", sessionId: "session-1", label: "" },
+        { groupId: "grp_1", sessionId: "session-2", label: "" },
+      ]),
+    ).toThrow(/duplicate group/);
+  });
+
+  it("resolves the data directory from the DSH environment", () => {
+    expect(defaultDataDir({ DSH_PROFILE_DIR: "/profile" } as never)).toBe("/profile/agent-room");
+    expect(defaultDataDir({ DSH_HOME: "/home/dsh" } as never)).toBe("/home/dsh/agent-room");
+    expect(defaultDataDir({ HOME: "/home/me" } as never)).toBe("/home/me/.dsh/agent-room");
   });
 });

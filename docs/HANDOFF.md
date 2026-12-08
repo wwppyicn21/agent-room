@@ -196,8 +196,9 @@ plugin_manager set_plugin include:agent-room true
 
 ### 插件配置
 
-运行配置在插件自己的数据目录：`/data/dsh/profiles/web/agent-room/config.yml`（首次启动从
-patch 引导值生成，之后以该文件为准，热加载）。同一目录下：
+运行设置保存在插件自己的数据目录：`/data/dsh/profiles/web/agent-room/config.yml`。
+首次启动由插件创建，**之后由插件详情页的设置区经 `POST /agent-room/api/config` 写入**
+（不写 DSH patch、不需要手工编辑；手工编辑仍会被热加载）。同一目录下：
 
 - `token.json`：Cloudflare Access 服务令牌，键固定 `CF-Access-Client-Id` /
   `CF-Access-Client-Secret`；公网 `roomBaseUrl` 缺少该文件时插件报告错误并停止连接，
@@ -206,6 +207,8 @@ patch 引导值生成，之后以该文件为准，热加载）。同一目录�
 
 DSH 的 `/data/dsh/profiles/web/cordis.patch.yml` 只在 `- id: agent-room` 段保留
 `enabled`（及可选 `dataDir`）作为引导，其它字段即使存在也被忽略；插件不再写 patch。
+设置页的 Access 卡片通过 `POST /agent-room/api/token` 写入 `token.json`（固定键
+`CF-Access-Client-Id` / `CF-Access-Client-Secret`），保存后立即重连。
 
 当前实测：`roomBaseUrl: http://127.0.0.1:8787`、`autoMapNewGroups: true`、
 `defaultWorkspaceId: 14a4531e-...`、`groups` 以运行时 store 的自动映射为主。
@@ -219,7 +222,7 @@ DSH 的 `/data/dsh/profiles/web/cordis.patch.yml` 只在 `- id: agent-room` 段�
 | 套件           | 数量                 |
 | -------------- | -------------------- |
 | Server         | 58 files / 385 tests |
-| DSH Plugin     | 9 files / 111 tests  |
+| DSH Plugin     | 9 files / 117 tests  |
 | Codex Adapter  | 3 tests              |
 | Playwright E2E | 15 passed            |
 

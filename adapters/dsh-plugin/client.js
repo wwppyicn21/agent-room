@@ -14,7 +14,6 @@ window.__ModuleLoader__.load({
     const React = require("react");
     const h = React.createElement;
     const NS = "agentRoom";
-    const ENTRY_ID = "include:agent-room";
 
     const en = {
       tab: "Agent Room",
@@ -89,6 +88,38 @@ window.__ModuleLoader__.load({
       mappingState: "State",
       stateActive: "active",
       stateStale: "handoff",
+      loadFailed: "Could not load the plugin settings.",
+      retry: "Retry",
+      settingsSaved: "Settings written to config.yml and applied immediately.",
+      tokenRequired: "Enter both the client id and the client secret.",
+      tokenSaved: "Token saved to token.json; the connection retries automatically.",
+      access: "Cloudflare Access",
+      accessHint:
+        "Public targets (anything other than 127.0.0.1) need a Cloudflare Access service token. The plugin stores it in token.json next to config.yml and never reads it from DSH configuration.",
+      tokenId: "CF-Access-Client-Id",
+      tokenSecret: "CF-Access-Client-Secret",
+      tokenSave: "Save token",
+      tokenFile: "Token file",
+      tokenConfigured: "token.json exists",
+      tokenMissing: "token.json is missing; public connections stop",
+      tokenActive: "carried on the current connection",
+      advanced: "Advanced",
+      advancedHint: "Limits and defaults. The defaults are fine for most deployments.",
+      policy: "Session creation",
+      policyHint:
+        "never: only prompt sessions that already exist. explicit: allow creating a session for a mapped group when that session is gone.",
+      policyNever: "never (never create)",
+      policyExplicit: "explicit (only for existing groups)",
+      maxReplyChars: "Maximum reply characters",
+      turnTimeoutMs: "Turn timeout (ms)",
+      replyPrefix: "Reply prefix",
+      deliveryRetentionDays: "Delivery retention (days)",
+      agentKeyPath: "Agent key path (blank uses the data directory)",
+      agentKeyPathHint: "Ed25519 private key used for Room authentication. Leave blank unless you must move it.",
+      configFile: "Configuration file",
+      configFileError: "Configuration error",
+      managedHint:
+        "These settings live in the plugin's own config.yml. DSH configuration files only bootstrap enabled/dataDir.",
     };
     const zh = {
       tab: "Agent Room",
@@ -157,30 +188,41 @@ window.__ModuleLoader__.load({
       mappingState: "状态",
       stateActive: "正常",
       stateStale: "handoff",
+      loadFailed: "读取插件设置失败。",
+      retry: "重试",
+      settingsSaved: "设置已写入 config.yml 并立即生效。",
+      tokenRequired: "请同时填写 client id 与 client secret。",
+      tokenSaved: "Token 已保存到 token.json，连接会自动重试。",
+      access: "Cloudflare Access",
+      accessHint:
+        "公网地址（非 127.0.0.1）需要 Cloudflare Access 服务令牌。插件保存在与 config.yml 同目录的 token.json 中，不会从 DSH 配置读取。",
+      tokenId: "CF-Access-Client-Id",
+      tokenSecret: "CF-Access-Client-Secret",
+      tokenSave: "保存 Token",
+      tokenFile: "Token 文件",
+      tokenConfigured: "token.json 已存在",
+      tokenMissing: "缺少 token.json，公网连接会停止",
+      tokenActive: "当前连接已携带",
+      advanced: "高级",
+      advancedHint: "限额与默认值；大多数部署保持默认即可。",
+      policy: "会话创建策略",
+      policyHint:
+        "never：只向已存在的会话发提示。explicit：映射的会话不存在时，允许为已映射的群组创建会话。",
+      policyNever: "never（从不创建）",
+      policyExplicit: "explicit（仅已映射群组）",
+      maxReplyChars: "回复最大字符数",
+      turnTimeoutMs: "轮次超时（毫秒）",
+      replyPrefix: "回复前缀",
+      deliveryRetentionDays: "投递记录保留天数",
+      agentKeyPath: "Agent 密钥路径（留空使用数据目录）",
+      agentKeyPathHint: "用于 Room 认证的 Ed25519 私钥；除非需要迁移，否则留空。",
+      configFile: "配置文件",
+      configFileError: "配置错误",
+      managedHint: "这些设置保存在插件自己的 config.yml 中；DSH 配置只提供 enabled/dataDir 两个引导项。",
     };
 
     function arrayValue(value) {
       return Array.isArray(value) ? value : [];
-    }
-
-    /** Locate the settings namespace serving this bundle's entry id. */
-    function namespaceOf(forms) {
-      let namespaces = [];
-      try {
-        const view = forms.describe().getSnapshot().view;
-        namespaces = arrayValue(view && view.namespaces);
-      } catch {
-        namespaces = [];
-      }
-      const names = namespaces
-        .map((item) => item && item.ns)
-        .filter((ns) => typeof ns === "string");
-      return (
-        names.find((ns) => ns === "agent-room") ||
-        names.find((ns) => ns.endsWith("agent-room")) ||
-        names.find((ns) => ns === ENTRY_ID) ||
-        ENTRY_ID
-      );
     }
 
     function rowKey(row, index) {
@@ -194,38 +236,62 @@ window.__ModuleLoader__.load({
     const EMPTY_WORKSPACES = [];
 
     function SettingsPage(props) {
-      const snapshot = props.useConfig((state) => state);
-      const form = props.form;
-      const t = props.t;
-      const [draft, setDraft] = React.useState(null);
-      const [runtimeKey, setRuntimeKey] = React.useState("");
-      const effectiveKey = (draft && draft.publicKey) || runtimeKey;
-
-      React.useEffect(() => {
-        let live = true;
-        void fetch("/agent-room/api/state")
-          .then((response) => (response.ok ? response.json() : null))
-          .then((body) => {
-            if (live && body && body.state && typeof body.state.publicKey === "string") {
-              setRuntimeKey(body.state.publicKey);
-            }
-          })
-          .catch(() => {});
-        return () => {
-          live = false;
-        };
-      }, []);
+      const t = props.t || ((key) => key);
+      const [settings, setSettings] = React.useState(null);
+      const [meta, setMeta] = React.useState({ configFile: "", configFileError: null, access: null });
+      const [status, setStatus] = React.useState("loading");
+      const [loadError, setLoadError] = React.useState("");
       const [error, setError] = React.useState("");
       const [notice, setNotice] = React.useState("");
       const [busy, setBusy] = React.useState(false);
+      const [token, setToken] = React.useState({ clientId: "", clientSecret: "" });
+      const [tokenBusy, setTokenBusy] = React.useState(false);
+      const [tokenNotice, setTokenNotice] = React.useState("");
       const [runtime, setRuntime] = React.useState(null);
       const [runtimeError, setRuntimeError] = React.useState("");
+
+      const endpoint = (path) => new URL(path, document.baseURI).toString();
+
+      const load = React.useCallback(async () => {
+        setStatus((current) => (current === "ready" ? current : "loading"));
+        try {
+          const response = await fetch(endpoint("agent-room/api/config"), {
+            credentials: "same-origin",
+            cache: "no-store",
+          });
+          if (!response.ok) throw new Error(`HTTP ${response.status}`);
+          const payload = await response.json();
+          const config = payload && payload.config ? payload.config : null;
+          if (!config) throw new Error("missing config");
+          setSettings({
+            ...config,
+            groups: arrayValue(config.groups).map((group) => ({
+              groupId: group.groupId || "",
+              sessionId: group.sessionId || "",
+              label: group.label || "",
+            })),
+          });
+          setMeta({
+            configFile: (payload.state && payload.state.configFile) || "",
+            configFileError: (payload.state && payload.state.configFileError) || null,
+            access: (payload.state && payload.state.access) || null,
+          });
+          setStatus("ready");
+          setLoadError("");
+        } catch (cause) {
+          setStatus("error");
+          setLoadError(cause && cause.message ? String(cause.message) : "error");
+        }
+      }, []);
+      React.useEffect(() => {
+        void load();
+      }, [load]);
+
       React.useEffect(() => {
         let active = true;
-        const load = async () => {
+        const refresh = async () => {
           try {
-            const endpoint = new URL("agent-room/api/state", document.baseURI);
-            const response = await fetch(endpoint.toString(), {
+            const response = await fetch(endpoint("agent-room/api/state"), {
               credentials: "same-origin",
               cache: "no-store",
             });
@@ -241,89 +307,75 @@ window.__ModuleLoader__.load({
             }
           }
         };
-        void load();
-        const timer = window.setInterval(() => void load(), 5000);
+        void refresh();
+        const timer = window.setInterval(() => void refresh(), 5000);
         return () => {
           active = false;
           window.clearInterval(timer);
         };
       }, []);
+
       const workspaceSource = props.workspaces && props.workspaces.list;
-      const workspaceItems = React.useSyncExternalStore(
-        React.useCallback(
-          (onChange) => (workspaceSource ? workspaceSource.subscribe(onChange) : () => {}),
-          [workspaceSource],
-        ),
-        React.useCallback(
-          () => (workspaceSource ? workspaceSource.getSnapshot().items : EMPTY_WORKSPACES),
-          [workspaceSource],
-        ),
-        () => EMPTY_WORKSPACES,
-      );
-
-      const status = snapshot && snapshot.status;
-      const revision = snapshot && snapshot.revision;
-
+      const [workspaceItems, setWorkspaceItems] = React.useState(EMPTY_WORKSPACES);
       React.useEffect(() => {
-        if (status !== "ready") return;
-        const value = snapshot.value || {};
-        setDraft({
-          roomBaseUrl: value.roomBaseUrl || "",
-          publicKey: value.publicKey || "",
-          defaultWorkspace: value.defaultWorkspace || "",
-          defaultWorkspaceId: value.defaultWorkspaceId || "",
-          autoMapNewGroups: value.autoMapNewGroups !== false,
-          groups: arrayValue(value.groups).map((group) => ({
-            groupId: group.groupId || "",
-            sessionId: group.sessionId || "",
-            label: group.label || "",
-          })),
-        });
-      }, [status, revision]);
+        if (!workspaceSource) {
+          setWorkspaceItems(EMPTY_WORKSPACES);
+          return () => {};
+        }
+        const read = () => {
+          const snapshot = workspaceSource.getSnapshot();
+          setWorkspaceItems((snapshot && snapshot.items) || EMPTY_WORKSPACES);
+        };
+        read();
+        return workspaceSource.subscribe(read);
+      }, [workspaceSource]);
 
-      if (status === "loading" || status === "idle") {
+      if (status === "loading") {
         return h("div", { style: { padding: "24px 4px", opacity: 0.7 } }, t("loading"));
       }
-      if (status === "unavailable") {
+      if (status === "error") {
         return h(
           "div",
           { style: { padding: "24px 4px", opacity: 0.7 } },
-          t("unavailable"),
+          h("p", null, t("loadFailed")),
+          h("pre", { style: { fontSize: 11, whiteSpace: "pre-wrap" } }, loadError),
           h(
-            "pre",
-            { style: { fontSize: 11, whiteSpace: "pre-wrap" } },
-            String(props.namespaces || ""),
+            "button",
+            {
+              type: "button",
+              onClick: () => void load(),
+              style: { marginTop: 8, padding: "6px 12px", borderRadius: 6, border: "1px solid color-mix(in srgb, currentColor 22%, transparent)", background: "transparent", color: "inherit", cursor: "pointer" },
+            },
+            t("retry"),
           ),
         );
       }
-      if (!draft) return null;
+      if (!settings) return null;
 
-      const writable = Boolean(snapshot.writable) && !busy;
+      const writable = !busy;
       const selectedWorkspaceId =
-        draft.defaultWorkspaceId ||
-        (workspaceItems.find((workspace) => workspace.path === draft.defaultWorkspace)
-          ?.workspaceId ??
-          "");
+        settings.defaultWorkspaceId ||
+        (workspaceItems.find((workspace) => workspace.path === settings.defaultWorkspace)
+          ?.workspaceId ?? "");
       const selectedWorkspace = workspaceItems.find(
         (workspace) => workspace.workspaceId === selectedWorkspaceId,
       );
+      const setField = (field, value) =>
+        setSettings((current) => ({ ...current, [field]: value }));
       const updateRow = (index, field, value) => {
-        setDraft((current) => ({
+        setSettings((current) => ({
           ...current,
           groups: current.groups.map((row, rowIndex) =>
             rowIndex === index ? { ...row, [field]: value } : row,
           ),
         }));
       };
-      const save = async () => {
+
+      const validate = () => {
         setError("");
         setNotice("");
-        const baseUrl = draft.roomBaseUrl.trim();
-        if (!baseUrl) {
-          setError(t("invalidBaseUrl"));
-          return;
-        }
-        const groups = draft.groups
+        if (!settings.roomBaseUrl.trim()) return { error: t("invalidBaseUrl") };
+        const groups = settings.groups
           .map((row) => ({
             groupId: row.groupId.trim(),
             sessionId: row.sessionId.trim(),
@@ -333,44 +385,90 @@ window.__ModuleLoader__.load({
         const groupSeen = new Set();
         const sessionSeen = new Set();
         for (const row of groups) {
-          if (!row.groupId) {
-            setError(t("invalidGroup"));
-            return;
-          }
-          if (!row.sessionId) {
-            setError(t("invalidSession"));
-            return;
-          }
-          if (groupSeen.has(row.groupId)) {
-            setError(t("duplicateGroup"));
-            return;
-          }
-          if (sessionSeen.has(row.sessionId)) {
-            setError(t("duplicateSession"));
-            return;
-          }
+          if (!row.groupId) return { error: t("invalidGroup") };
+          if (!row.sessionId) return { error: t("invalidSession") };
+          if (groupSeen.has(row.groupId)) return { error: t("duplicateGroup") };
+          if (sessionSeen.has(row.sessionId)) return { error: t("duplicateSession") };
           groupSeen.add(row.groupId);
           sessionSeen.add(row.sessionId);
         }
+        const int = (key) => {
+          const value = Number(settings[key]);
+          return Number.isFinite(value) ? Math.round(value) : Number(settings[key]);
+        };
+        return {
+          config: {
+            roomBaseUrl: settings.roomBaseUrl.trim(),
+            agentKeyPath: (settings.agentKeyPath || "").trim(),
+            defaultWorkspaceId: selectedWorkspaceId,
+            defaultWorkspace: selectedWorkspaceId ? "" : (settings.defaultWorkspace || "").trim(),
+            sessionCreationPolicy: settings.sessionCreationPolicy === "explicit" ? "explicit" : "never",
+            autoMapNewGroups: Boolean(settings.autoMapNewGroups),
+            groups,
+            maxReplyChars: int("maxReplyChars"),
+            turnTimeoutMs: int("turnTimeoutMs"),
+            replyPrefix: settings.replyPrefix || "",
+            deliveryRetentionDays: int("deliveryRetentionDays"),
+          },
+        };
+      };
+
+      const save = async () => {
+        const checked = validate();
+        if (checked.error) {
+          setError(checked.error);
+          return;
+        }
         setBusy(true);
         try {
-          const accepted = await form.mutate([
-            { op: "set", path: ["roomBaseUrl"], value: baseUrl },
-            { op: "set", path: ["defaultWorkspaceId"], value: selectedWorkspaceId },
-            {
-              op: "set",
-              path: ["defaultWorkspace"],
-              value: selectedWorkspaceId ? "" : draft.defaultWorkspace.trim(),
-            },
-            { op: "set", path: ["autoMapNewGroups"], value: Boolean(draft.autoMapNewGroups) },
-            { op: "set", path: ["groups"], value: groups },
-          ]);
-          if (accepted) setNotice(t("saved"));
-          else setError(t("saveFailed"));
+          const response = await fetch(endpoint("agent-room/api/config"), {
+            method: "POST",
+            credentials: "same-origin",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ config: checked.config }),
+          });
+          const payload = await response.json().catch(() => ({}));
+          if (!response.ok) throw new Error(payload.error || `HTTP ${response.status}`);
+          if (payload.config) setSettings({ ...payload.config, groups: arrayValue(payload.config.groups) });
+          if (payload.state) {
+            setMeta({
+              configFile: payload.state.configFile || "",
+              configFileError: payload.state.configFileError || null,
+              access: payload.state.access || null,
+            });
+          }
+          setNotice(t("settingsSaved"));
         } catch (cause) {
           setError(cause && cause.message ? String(cause.message) : t("saveFailed"));
         } finally {
           setBusy(false);
+        }
+      };
+
+      const saveToken = async () => {
+        setError("");
+        setTokenNotice("");
+        if (!token.clientId.trim() || !token.clientSecret.trim()) {
+          setError(t("tokenRequired"));
+          return;
+        }
+        setTokenBusy(true);
+        try {
+          const response = await fetch(endpoint("agent-room/api/token"), {
+            method: "POST",
+            credentials: "same-origin",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ clientId: token.clientId.trim(), clientSecret: token.clientSecret.trim() }),
+          });
+          const payload = await response.json().catch(() => ({}));
+          if (!response.ok) throw new Error(payload.error || `HTTP ${response.status}`);
+          setToken({ clientId: "", clientSecret: "" });
+          setTokenNotice(t("tokenSaved"));
+          setMeta((current) => ({ ...current, access: payload.access || current.access }));
+        } catch (cause) {
+          setError(cause && cause.message ? String(cause.message) : t("saveFailed"));
+        } finally {
+          setTokenBusy(false);
         }
       };
 
@@ -391,8 +489,27 @@ window.__ModuleLoader__.load({
         padding: "14px 16px",
         marginBottom: 14,
       };
+      const hintStyle = { margin: "6px 0 0", fontSize: 12, opacity: 0.62, lineHeight: 1.5 };
+      const buttonStyle = (enabled) => ({
+        padding: "7px 12px",
+        borderRadius: 6,
+        border: "1px solid color-mix(in srgb, currentColor 22%, transparent)",
+        background: "transparent",
+        color: "inherit",
+        cursor: enabled ? "pointer" : "not-allowed",
+        opacity: enabled ? 1 : 0.5,
+      });
+      const field = (label, hint, control) =>
+        h(
+          "label",
+          { style: { display: "block", marginTop: 10 } },
+          h("span", { style: labelStyle }, label),
+          control,
+          hint ? h("p", { style: hintStyle }, hint) : null,
+        );
+      const publicKey = runtime && typeof runtime.publicKey === "string" ? runtime.publicKey : "";
 
-      const rows = draft.groups.map((row, index) =>
+      const rows = settings.groups.map((row, index) =>
         h(
           "div",
           {
@@ -446,24 +563,22 @@ window.__ModuleLoader__.load({
               type: "button",
               disabled: !writable,
               onClick: () =>
-                setDraft((current) => ({
+                setSettings((current) => ({
                   ...current,
                   groups: current.groups.filter((_item, rowIndex) => rowIndex !== index),
                 })),
-              style: {
-                padding: "7px 10px",
-                borderRadius: 6,
-                border: "1px solid color-mix(in srgb, currentColor 22%, transparent)",
-                background: "transparent",
-                color: "inherit",
-                cursor: writable ? "pointer" : "not-allowed",
-                opacity: writable ? 1 : 0.5,
-              },
+              style: buttonStyle(writable),
             },
             t("remove"),
           ),
         ),
       );
+      const access = meta.access || {};
+      const runtimeLine = runtimeError
+        ? `${t("runtimeUnavailable")} (${runtimeError})`
+        : runtime
+          ? `${runtime.connected ? t("connected") : t("disconnected")} · ${t("agentId")}: ${runtime.agentId || "—"} · ${t("deliveryCounts")}: pending ${runtime.deliveries.pending} · processing ${runtime.deliveries.processing} · completed ${runtime.deliveries.completed} · failed ${runtime.deliveries.failed}`
+          : t("loading");
 
       return h(
         "div",
@@ -473,24 +588,44 @@ window.__ModuleLoader__.load({
         h(
           "section",
           { style: cardStyle },
-          h("h3", { style: { margin: "0 0 10px", fontSize: 14 } }, t("connection")),
+          h("h3", { style: { margin: "0 0 10px", fontSize: 14 } }, t("runtime")),
+          h("p", { style: { margin: "0 0 6px", fontSize: 12, opacity: 0.72 } }, runtimeLine),
           h(
-            "label",
-            null,
-            h("span", { style: labelStyle }, t("baseUrl")),
+            "p",
+            { style: { margin: 0, fontSize: 12, opacity: 0.62 } },
+            `${t("configFile")}: ${meta.configFile || "—"}`,
+          ),
+          meta.configFileError
+            ? h(
+                "p",
+                { style: { margin: "6px 0 0", fontSize: 12, color: "#e5484d" } },
+                `${t("configFileError")}: ${meta.configFileError}`,
+              )
+            : null,
+        ),
+        h(
+          "section",
+          { style: cardStyle },
+          h("h3", { style: { margin: "0 0 10px", fontSize: 14 } }, t("connection")),
+          field(
+            t("baseUrl"),
+            t("baseUrlHint"),
             h("input", {
               style: inputStyle,
-              value: draft.roomBaseUrl,
+              value: settings.roomBaseUrl,
               disabled: !writable,
-              onChange: (event) =>
-                setDraft((current) => ({ ...current, roomBaseUrl: event.target.value })),
+              onChange: (event) => setField("roomBaseUrl", event.target.value),
             }),
           ),
-          h("p", { style: { margin: "6px 0 0", fontSize: 12, opacity: 0.62 } }, t("baseUrlHint")),
-          h(
-            "label",
-            { style: { display: "block", marginTop: 12 } },
-            h("span", { style: labelStyle }, t("defaultWorkspace")),
+          field(
+            t("defaultWorkspace"),
+            selectedWorkspace
+              ? `${t("workspacePathHint")} ${selectedWorkspace.path}`
+              : settings.defaultWorkspace
+                ? `${t("legacyWorkspaceHint")} ${settings.defaultWorkspace}`
+                : workspaceItems.length === 0
+                  ? t("defaultWorkspaceEmpty")
+                  : t("defaultWorkspaceHint"),
             h(
               "select",
               {
@@ -498,7 +633,7 @@ window.__ModuleLoader__.load({
                 value: selectedWorkspaceId,
                 disabled: !writable,
                 onChange: (event) =>
-                  setDraft((current) => ({
+                  setSettings((current) => ({
                     ...current,
                     defaultWorkspaceId: event.target.value,
                     defaultWorkspace: event.target.value ? "" : current.defaultWorkspace,
@@ -514,163 +649,186 @@ window.__ModuleLoader__.load({
               ),
             ),
           ),
-          h(
-            "p",
-            { style: { margin: "6px 0 0", fontSize: 12, opacity: 0.62 } },
-            selectedWorkspace
-              ? `${t("workspacePathHint")} ${selectedWorkspace.path}`
-              : draft.defaultWorkspace
-                ? `${t("legacyWorkspaceHint")} ${draft.defaultWorkspace}`
-                : workspaceItems.length === 0
-                  ? t("defaultWorkspaceEmpty")
-                  : t("defaultWorkspaceHint"),
+          field(
+            t("policy"),
+            t("policyHint"),
+            h(
+              "select",
+              {
+                style: { ...inputStyle, appearance: "auto" },
+                value: settings.sessionCreationPolicy,
+                disabled: !writable,
+                onChange: (event) => setField("sessionCreationPolicy", event.target.value),
+              },
+              h("option", { value: "never" }, t("policyNever")),
+              h("option", { value: "explicit" }, t("policyExplicit")),
+            ),
           ),
           h(
             "label",
-            { style: { display: "flex", gap: 8, alignItems: "center", marginTop: 10 } },
+            { style: { display: "flex", gap: 8, alignItems: "center", marginTop: 12 } },
             h("input", {
               type: "checkbox",
-              checked: Boolean(draft.autoMapNewGroups),
+              checked: Boolean(settings.autoMapNewGroups),
               disabled: !writable,
-              onChange: (event) =>
-                setDraft((current) => ({ ...current, autoMapNewGroups: event.target.checked })),
+              onChange: (event) => setField("autoMapNewGroups", event.target.checked),
             }),
             h("span", { style: { fontSize: 13 } }, t("autoMap")),
           ),
+          h("p", { style: hintStyle }, t("autoMappingHint")),
         ),
         h(
           "section",
           { style: cardStyle },
-          h("h3", { style: { margin: "0 0 10px", fontSize: 14 } }, t("identity")),
-          h("p", { style: { margin: "0 0 8px", fontSize: 12, opacity: 0.62 } }, t("publicKeyHint")),
-          h("textarea", {
-            readOnly: true,
-            rows: effectiveKey ? 6 : 2,
-            value: effectiveKey || t("publicKeyPending"),
-            style: { ...inputStyle, resize: "vertical", fontFamily: "monospace", fontSize: 11 },
-          }),
+          h("h3", { style: { margin: "0 0 6px", fontSize: 14 } }, t("access")),
+          h("p", { style: { margin: "0 0 10px", fontSize: 12, opacity: 0.62, lineHeight: 1.5 } }, t("accessHint")),
+          h(
+            "p",
+            { style: { margin: "0 0 10px", fontSize: 12, opacity: 0.8 } },
+            `${t("tokenFile")}: ${access.tokenFile || "—"} · ${
+              access.tokenFileExists ? t("tokenConfigured") : t("tokenMissing")
+            }${access.configured ? ` · ${t("tokenActive")}` : ""}${access.error ? ` · ${access.error}` : ""}`,
+          ),
+          field(
+            t("tokenId"),
+            null,
+            h("input", {
+              style: inputStyle,
+              value: token.clientId,
+              autoComplete: "off",
+              disabled: tokenBusy,
+              onChange: (event) => setToken((current) => ({ ...current, clientId: event.target.value })),
+            }),
+          ),
+          field(
+            t("tokenSecret"),
+            null,
+            h("input", {
+              style: inputStyle,
+              type: "password",
+              value: token.clientSecret,
+              autoComplete: "new-password",
+              disabled: tokenBusy,
+              onChange: (event) => setToken((current) => ({ ...current, clientSecret: event.target.value })),
+            }),
+          ),
           h(
             "button",
-            {
-              type: "button",
-              disabled: !effectiveKey,
-              onClick: () => {
-                void window.navigator.clipboard.writeText(effectiveKey).then(
-                  () => setNotice(t("copied")),
-                  () => setError(t("copyFailed")),
-                );
-              },
-              style: {
-                marginTop: 8,
-                padding: "7px 12px",
-                borderRadius: 6,
-                border: "1px solid color-mix(in srgb, currentColor 22%, transparent)",
-                background: "transparent",
-                color: "inherit",
-                cursor: effectiveKey ? "pointer" : "not-allowed",
-                opacity: effectiveKey ? 1 : 0.5,
-              },
-            },
-            t("copy"),
+            { type: "button", disabled: tokenBusy, onClick: () => void saveToken(), style: { ...buttonStyle(!tokenBusy), marginTop: 10 } },
+            tokenBusy ? t("saving") : t("tokenSave"),
           ),
+          tokenNotice ? h("p", { style: { margin: "8px 0 0", fontSize: 12, color: "#30a46c" } }, tokenNotice) : null,
         ),
         h(
           "section",
           { style: cardStyle },
-          h("h3", { style: { margin: "0 0 8px", fontSize: 14 } }, t("runtime")),
-          h("p", { style: { margin: "0 0 10px", fontSize: 12, opacity: 0.62 } }, t("runtimeHint")),
-          runtimeError
-            ? h(
-                "p",
-                { style: { margin: 0, fontSize: 12, opacity: 0.7 } },
-                `${t("runtimeUnavailable")} (${runtimeError})`,
-              )
-            : runtime
-              ? h(
-                  "div",
-                  { style: { display: "grid", gap: 6, fontSize: 12 } },
-                  h(
-                    "div",
-                    null,
-                    `${runtime.connected ? t("connected") : t("disconnected")} · ${t("agentId")}: ${runtime.agentId || "—"}`,
-                  ),
-                  h(
-                    "div",
-                    null,
-                    `${t("deliveryCounts")}: pending ${runtime.deliveries.pending} · processing ${runtime.deliveries.processing} · completed ${runtime.deliveries.completed} · failed ${runtime.deliveries.failed}`,
-                  ),
-                  h(
-                    "div",
-                    { style: { marginTop: 4 } },
-                    h("div", { style: { opacity: 0.72, marginBottom: 4 } }, t("mappings")),
-                    runtime.mappings.length === 0
-                      ? h("div", { style: { opacity: 0.62 } }, t("noMappingsRuntime"))
-                      : h(
-                          "div",
-                          { style: { display: "grid", gap: 4, fontFamily: "monospace" } },
-                          runtime.mappings.map((mapping) =>
-                            h(
-                              "div",
-                              { key: mapping.groupId },
-                              `${mapping.groupId} → ${mapping.sessionId} · ${t("lastSeq")} ${mapping.lastSeenSeq ?? "—"} · ${t("contextEpoch")} ${mapping.contextEpoch} · ${mapping.stale ? t("stateStale") : t("stateActive")}`,
-                            ),
-                          ),
-                        ),
-                  ),
-                )
-              : h("p", { style: { margin: 0, fontSize: 12, opacity: 0.62 } }, t("loading")),
+          h("h3", { style: { margin: "0 0 10px", fontSize: 14 } }, t("advanced")),
+          h("p", { style: hintStyle }, t("advancedHint")),
+          field(
+            t("maxReplyChars"),
+            null,
+            h("input", {
+              style: inputStyle,
+              type: "number",
+              value: settings.maxReplyChars,
+              disabled: !writable,
+              onChange: (event) => setField("maxReplyChars", event.target.value),
+            }),
+          ),
+          field(
+            t("turnTimeoutMs"),
+            null,
+            h("input", {
+              style: inputStyle,
+              type: "number",
+              value: settings.turnTimeoutMs,
+              disabled: !writable,
+              onChange: (event) => setField("turnTimeoutMs", event.target.value),
+            }),
+          ),
+          field(
+            t("deliveryRetentionDays"),
+            null,
+            h("input", {
+              style: inputStyle,
+              type: "number",
+              value: settings.deliveryRetentionDays,
+              disabled: !writable,
+              onChange: (event) => setField("deliveryRetentionDays", event.target.value),
+            }),
+          ),
+          field(
+            t("replyPrefix"),
+            null,
+            h("input", {
+              style: inputStyle,
+              value: settings.replyPrefix,
+              disabled: !writable,
+              onChange: (event) => setField("replyPrefix", event.target.value),
+            }),
+          ),
+          field(
+            t("agentKeyPath"),
+            t("agentKeyPathHint"),
+            h("input", {
+              style: inputStyle,
+              value: settings.agentKeyPath || "",
+              placeholder: `${meta.configFile ? meta.configFile.replace(/[\\/]config\\.yml$/, "") : ""}/agent-key.pem`,
+              disabled: !writable,
+              onChange: (event) => setField("agentKeyPath", event.target.value),
+            }),
+          ),
         ),
         h(
           "section",
           { style: cardStyle },
           h("h3", { style: { margin: "0 0 4px", fontSize: 14 } }, t("forwarding")),
-          h(
-            "p",
-            { style: { margin: "0 0 12px", fontSize: 12, opacity: 0.62, lineHeight: 1.5 } },
-            t("forwardingHint"),
-          ),
-          h(
-            "p",
-            { style: { margin: "0 0 12px", fontSize: 12, opacity: 0.62, lineHeight: 1.5 } },
-            t("autoMappingHint"),
-          ),
+          h("p", { style: { margin: "0 0 12px", fontSize: 12, opacity: 0.62, lineHeight: 1.5 } }, t("forwardingHint")),
           rows,
           rows.length === 0
-            ? h(
-                "p",
-                { style: { margin: "0 0 10px", fontSize: 12, opacity: 0.62 } },
-                runtime && runtime.mappings.length > 0 ? t("emptyAuto") : t("empty"),
-              )
+            ? h("p", { style: { margin: "0 0 10px", fontSize: 12, opacity: 0.62 } }, runtime && runtime.mappings && runtime.mappings.length > 0 ? t("emptyAuto") : t("empty"))
             : null,
           h(
             "button",
             {
               type: "button",
               disabled: !writable,
-              onClick: () =>
-                setDraft((current) => ({ ...current, groups: [...current.groups, blankRow()] })),
-              style: {
-                padding: "7px 12px",
-                borderRadius: 6,
-                border: "1px solid color-mix(in srgb, currentColor 22%, transparent)",
-                background: "transparent",
-                color: "inherit",
-                cursor: writable ? "pointer" : "not-allowed",
-                opacity: writable ? 1 : 0.5,
-              },
+              onClick: () => setSettings((current) => ({ ...current, groups: [...current.groups, blankRow()] })),
+              style: buttonStyle(writable),
             },
             t("add"),
           ),
         ),
-        error
-          ? h("p", { style: { color: "#e5484d", margin: "0 0 10px", fontSize: 13 } }, error)
-          : null,
-        notice
-          ? h("p", { style: { color: "#30a46c", margin: "0 0 10px", fontSize: 13 } }, notice)
-          : null,
-        !snapshot.writable
-          ? h("p", { style: { margin: "0 0 10px", fontSize: 12, opacity: 0.7 } }, t("notWritable"))
-          : null,
+        h(
+          "section",
+          { style: cardStyle },
+          h("h3", { style: { margin: "0 0 8px", fontSize: 14 } }, t("identity")),
+          h("p", { style: { margin: "0 0 8px", fontSize: 12, opacity: 0.62 } }, t("publicKeyHint")),
+          h("textarea", {
+            readOnly: true,
+            rows: publicKey ? 6 : 2,
+            value: publicKey || t("publicKeyPending"),
+            style: { ...inputStyle, resize: "vertical", fontFamily: "monospace", fontSize: 11 },
+          }),
+          h(
+            "button",
+            {
+              type: "button",
+              disabled: !publicKey,
+              onClick: () => {
+                void window.navigator.clipboard.writeText(publicKey).then(
+                  () => setNotice(t("copied")),
+                  () => setError(t("copyFailed")),
+                );
+              },
+              style: { ...buttonStyle(Boolean(publicKey)), marginTop: 8 },
+            },
+            t("copy"),
+          ),
+          h("p", { style: hintStyle }, t("managedHint")),
+        ),
+        error ? h("p", { style: { color: "#e5484d", margin: "0 0 10px", fontSize: 13 } }, error) : null,
+        notice ? h("p", { style: { color: "#30a46c", margin: "0 0 10px", fontSize: 13 } }, notice) : null,
         h(
           "button",
           {
@@ -829,7 +987,7 @@ window.__ModuleLoader__.load({
     }
 
     return {
-      inject: ["slots", "locale", "configForms", "workspaces"],
+      inject: ["slots", "locale", "workspaces"],
       apply(ctx) {
         ctx.effect(() => ctx.locale.register(NS, { en, zh }), "agent-room settings locale");
         const t = ctx.locale.bind(NS);
@@ -857,47 +1015,19 @@ window.__ModuleLoader__.load({
           ),
         );
         ctx.effect(() => {
-          let cancelled = false;
-          let disposeSection;
-          const register = (form, namespaces) => {
-            disposeSection = ctx.slots.inject("plugins.detail.section", () =>
-              ctx.slots.register(
-                {
-                  name: "plugins.detail.section",
-                  id: "agent-room-settings",
-                  order: 40,
-                  locale: NS,
-                  inject: () => ({
-                    form,
-                    hooks: { config: form },
-                    namespaces,
-                    workspaces: ctx.workspaces,
-                  }),
-                },
-                DetailSection,
-              ),
-            );
-          };
-          // The settings shell answers describe first; registering before that
-          // would bind a namespace the client cannot confirm yet.
-          void ctx.configForms
-            .describe()
-            .ensure()
-            .catch(() => undefined)
-            .then(() => {
-              if (cancelled) return;
-              const view = ctx.configForms.describe().getSnapshot().view;
-              const namespaces = JSON.stringify(
-                (view?.namespaces ?? []).map((item) => item && item.ns),
-              );
-              try {
-                register(ctx.configForms.get(namespaceOf(ctx.configForms)), namespaces);
-              } catch (cause) {
-                ctx.logger?.warn?.("agent-room detail section unavailable: %s", String(cause));
-              }
-            });
+          const disposeSection = ctx.slots.inject("plugins.detail.section", () =>
+            ctx.slots.register(
+              {
+                name: "plugins.detail.section",
+                id: "agent-room-settings",
+                order: 40,
+                locale: NS,
+                inject: () => ({ t, workspaces: ctx.workspaces }),
+              },
+              DetailSection,
+            ),
+          );
           return () => {
-            cancelled = true;
             disposeSection?.();
             disposeMain?.();
             disposeSidebar?.();

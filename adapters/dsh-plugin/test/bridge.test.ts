@@ -232,6 +232,7 @@ function makeHarness(
     createSessionId?: string;
     archivedSessionIds?: string[];
     roomBaseUrl?: string;
+    extraConfig?: Record<string, unknown>;
   } = {},
 ): Harness {
   const temp = options.temp ?? mkdtempSync(join(tmpdir(), "room-dsh-plugin-"));
@@ -286,6 +287,7 @@ function makeHarness(
       roomBaseUrl: options.roomBaseUrl ?? "http://127.0.0.1:1",
       agentKeyPath: join(temp, "agent-key.pem"),
       dataDir: temp,
+      ...(options.extraConfig ?? {}),
       groups: groups.map((group) => ({ ...group, label: group.label ?? "" })),
       ...(options.turnTimeoutMs === undefined ? {} : { turnTimeoutMs: options.turnTimeoutMs }),
       ...(options.defaultWorkspace === undefined
@@ -533,6 +535,64 @@ describe("DSH plugin bridge", () => {
     await harness.bridge.stop();
   });
 
+  it("writes settings from the settings page into config.yml without restart", async () => {
+    const harness = makeHarness([{ groupId: "grp_1", sessionId: "session-1", label: "one" }], {});
+    await harness.bridge.start();
+    await waitFor(() => harness.client.connected);
+
+    const next = harness.bridge.updateSettings({
+      replyPrefix: "[ui] ",
+      groups: [{ groupId: "grp_1", sessionId: "session-1", label: "Main" }],
+    });
+    expect(next.replyPrefix).toBe("[ui] ");
+    expect(harness.bridge.readSettings().groups).toEqual([
+      { groupId: "grp_1", sessionId: "session-1", label: "Main" },
+    ]);
+    const doc = parseYaml(readFileSync(join(harness.temp, "config.yml"), "utf8")) as Record<
+      string,
+      unknown
+    >;
+    expect(doc.replyPrefix).toBe("[ui] ");
+    expect(harness.bridge.snapshot().configFileError).toBeNull();
+    await harness.bridge.stop();
+  });
+
+  it("rejects an invalid settings patch without touching config.yml", async () => {
+    const harness = makeHarness([], {});
+    await harness.bridge.start();
+    const path = join(harness.temp, "config.yml");
+    const before = readFileSync(path, "utf8");
+    expect(() => harness.bridge.updateSettings({ maxReplyChars: 1.5 })).toThrow(/integer/);
+    expect(() =>
+      harness.bridge.updateSettings({
+        groups: [
+          { groupId: "grp_1", sessionId: "session-1", label: "" },
+          { groupId: "grp_2", sessionId: "session-1", label: "" },
+        ],
+      }),
+    ).toThrow(/session/);
+    expect(readFileSync(path, "utf8")).toBe(before);
+    await harness.bridge.stop();
+  });
+
+  it("persists the Access service token in token.json with fixed keys", async () => {
+    const harness = makeHarness([], {});
+    await harness.bridge.start();
+    harness.bridge.saveAccessToken("id.access", "secret-value");
+    const tokenPath = join(harness.temp, "token.json");
+    const token = JSON.parse(readFileSync(tokenPath, "utf8")) as Record<string, string>;
+    expect(token).toEqual({
+      "CF-Access-Client-Id": "id.access",
+      "CF-Access-Client-Secret": "secret-value",
+    });
+    if (process.platform !== "win32") {
+      expect(statSync(tokenPath).mode & 0o777).toBe(0o600);
+    }
+    expect(harness.bridge.snapshot().access.tokenFileExists).toBe(true);
+    expect(() => harness.bridge.saveAccessToken("id.access", " ")).toThrow(/required/);
+    await harness.bridge.stop();
+  });
+
   it("creates config.yml in the data directory and applies edits without restart", async () => {
     const harness = makeHarness([], { sessionCreationPolicy: "never" });
     await harness.bridge.start();
@@ -553,6 +613,21 @@ describe("DSH plugin bridge", () => {
         harness.bridge.snapshot().policy.sessionCreationPolicy === "explicit" &&
         harness.bridge.snapshot().policy.autoMapNewGroups === true,
     );
+    await harness.bridge.stop();
+  });
+
+  it("ignores legacy DSH patch keys when seeding config.yml", async () => {
+    const temp = mkdtempSync(join(tmpdir(), "room-dsh-plugin-legacy-"));
+    const harness = makeHarness([], {
+      temp,
+      extraConfig: { publicKey: "legacy-key", groups: [], unknownOption: 1 },
+    });
+    await harness.bridge.start();
+    await waitFor(() => harness.client.connected);
+    const doc = parseYaml(readFileSync(join(temp, "config.yml"), "utf8")) as Record<string, unknown>;
+    expect(doc.publicKey).toBeUndefined();
+    expect(doc.unknownOption).toBeUndefined();
+    expect(doc.groups).toEqual([]);
     await harness.bridge.stop();
   });
 
@@ -1563,15 +1638,6 @@ describe("P0 turn isolation and reply ACK", () => {
     expect(harness.client.evidence.map((item) => item.evidence)).not.toContain(
       "transcript_confirmed",
     );
-    await harness.bridge.stop();
-  });
-
-  it("publishes the local public key when the config does not have it yet", async () => {
-    const harness = makeHarness([{ groupId: "grp_a", sessionId: "ses_a" }], { publicKey: "" });
-    await harness.bridge.start();
-    await waitFor(() => harness.client.connected);
-    expect(harness.publishedPublicKeys).toHaveLength(1);
-    expect(harness.publishedPublicKeys[0]).toContain("BEGIN PUBLIC KEY");
     await harness.bridge.stop();
   });
 

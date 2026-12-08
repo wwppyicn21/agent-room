@@ -23,19 +23,18 @@ pnpm --filter @room/dsh-plugin build
 #   plugin_manager install_bundle  <new spec>
 ```
 
-插件**不使用 DSH 配置文件保存设置**。首次启动时，它会在自己的数据目录创建
-`<dataDir>/config.yml`（`dataDir` 默认 `$DSH_PROFILE_DIR/agent-room`；DSH Desktop 的
-Windows 安装通常是 `dsh\data\dsh\agent-room\config.yml`），之后所有运行配置都以该
-文件为准，DSH 设置页表单/`cordis.patch.yml` 只负责启动引导：
+插件**不使用 DSH 配置文件保存运行设置**，DSH 侧只保留两个引导项：
 
 - `enabled`：插件是否加载运行（DSH bundle 级开关）；
 - `dataDir`：可选的引导目录，决定 `config.yml`、`token.json`、`deliveries.json`、
-  `agent-key.pem` 放在哪里；
-- 其它字段即使出现在 patch 里也会被忽略，插件不会回写 patch。
+  `agent-key.pem` 放在哪里（默认 `$DSH_PROFILE_DIR/agent-room`；DSH Desktop 的
+  Windows 安装通常是 `dsh\data\dsh\agent-room\`）。
 
-`config.yml` 由插件带注释生成（0600），可直接编辑；保存后约 1 秒内热加载，无需重启
-插件。未知字段或类型错误会被拒绝并记录到 `/agent-room/api/state` 的 `configFileError`，
-此时继续使用上一次有效配置。
+**运行设置由插件自己管理**：首次启动时在数据目录创建 `<dataDir>/config.yml`（0600），
+之后由插件详情页的设置区经 Host 的 `POST /agent-room/api/config` 写入并立即生效；
+不会写入 DSH profile patch，也不需要手工编辑 DSH 配置。手工编辑仍会被热加载（约 1 秒），
+但设置页是受支持的方式。未知字段或类型错误会被拒绝并记录到 `/agent-room/api/state`
+的 `configFileError`，此时继续使用上一次有效配置。
 
 ```yaml
 # <dataDir>/config.yml（片段）
@@ -58,7 +57,9 @@ deliveryRetentionDays: 30
 
 `roomBaseUrl` 指向 Access 后面的公网域名（例如 `https://room.example.com`）时，服务端
 `/api/v1/agent/*` 以及 `/api/v1/agent/connect` 的 WebSocket Upgrade 都要求 Access
-Service Token。Token **只**从 `<dataDir>/token.json` 读取，键固定为：
+Service Token。Token **只**从 `<dataDir>/token.json` 读取，由设置页的
+**Cloudflare Access** 卡片经 `POST /agent-room/api/token` 写入（也可按同样格式手工放入），
+键固定为：
 
 ```json
 {
@@ -76,10 +77,12 @@ Service Token。Token **只**从 `<dataDir>/token.json` 读取，键固定为：
 - 重新登录/补上文件后，插件在下次重连（≤30 秒）自动恢复，无需重启。
 
 `GET /agent-room/api/state` 同时返回 `configFile`、`configFileError` 与
-`access { publicTarget, tokenFile, tokenFileExists, configured, source, active, error }`，
-便于在详情页确认“配置从哪来、token 是否存在”。
+`access { publicTarget, tokenFile, tokenFileExists, configured, source, active, error }`；
+`GET /agent-room/api/config` 返回设置页所需的全部选项（不含 token）。
+设置页保存走 `POST /agent-room/api/config`（JSON `{config:{…}}`），token 走
+`POST /agent-room/api/token`（`{clientId, clientSecret}`），两者都返回最新状态。
 
-`config.yml` 字段（`dataDir`、`enabled`、`publicKey` 除外）：
+`config.yml` 字段（`dataDir`、`enabled` 除外）：
 
 | 字段                 | 默认                    | 说明                                                                        |
 | -------------------- | ----------------------- | --------------------------------------------------------------------------- |
@@ -109,18 +112,21 @@ Service Token。Token **只**从 `<dataDir>/token.json` 读取，键固定为：
 - 映射目标必须是**未归档** Session：归档 Session 的 Agent 不执行 Prompt，`agent/pre-step`
   直接拒绝、`turn/end` 为 `blocked`；插件在 Prompt 前调用
   `sessionController.resolveAgent(sessionId)` 恢复冷 Session 的 Agent，失败则 failed；
-- 管理员在插件详情页修改 `groups`/`defaultWorkspace`/`autoMapNewGroups` 后约 1 秒内生效；
-  `roomBaseUrl` 变化会自动断开并重连。
+- 管理员在插件详情页修改任意设置后约 1 秒内生效；`roomBaseUrl` 变化会自动断开并重连，
+  保存 token 后也会立即用新凭据重连。
 
 ### 1.3 运行状态面板（插件详情页）
 
-插件详情页的 Configuration 区域包含 **Runtime status** 卡片，直接读取 Host 暴露的只读接口：
+插件详情页的 **Agent Room** 设置区直接读写 Host 暴露的同源接口：
 
 ```text
-GET /agent-room/api/state
+GET  /agent-room/api/state    # 只读运行状态
+GET  /agent-room/api/config   # 设置页数据（config.yml 内容 + 文件状态）
+POST /agent-room/api/config   # 写入 config.yml 并立即生效 {"config": {…}}
+POST /agent-room/api/token    # 写入 token.json {"clientId": …, "clientSecret": …}
 ```
 
-返回 `connected`、`agentId`、公钥指纹、Room 地址、Delivery 计数，以及每个映射的
+返回 `connected`、`agentId`、公钥、Room 地址、Delivery 计数，以及每个映射的
 `groupId`、`sessionId`、`lastSeenSeq`、`contextEpoch`、`handoff` 与 `stale`（handoff 待处理）。
 它只返回非敏感状态，不包含私钥、Session 内容或 Room 消息正文；页面每 5 秒刷新一次。
 

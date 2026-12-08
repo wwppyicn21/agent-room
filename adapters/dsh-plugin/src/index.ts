@@ -1,5 +1,5 @@
-import { Config, type PluginConfig } from "./config.js";
-import { RoomBridge, type DshContextLike } from "./bridge.js";
+import { Config } from "./config.js";
+import { RoomBridge, type DshContextLike, type RoomBridgeInput } from "./bridge.js";
 import { agentRoomHttpHandler, type WebServerLike } from "./httpApi.js";
 
 export const name = "agent-room";
@@ -11,7 +11,7 @@ export type { BridgeStatus } from "./bridge.js";
  * Cordis entry point. The Room SDK owns authentication, leases and acks; this
  * plugin owns mapping, prompt construction, output extraction and recovery.
  */
-export function apply(ctx: DshContextLike, config: Partial<PluginConfig>): void {
+export function apply(ctx: DshContextLike, config: RoomBridgeInput): void {
   const bridge = new RoomBridge(config, { ctx });
   const webServer = ctx.get("webServer") as WebServerLike | undefined;
   if (webServer?.register) {
