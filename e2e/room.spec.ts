@@ -62,14 +62,13 @@ test("creates exactly one group from the sidebar form", async ({ page, request }
 test("deletes a group after confirmation", async ({ page, request }) => {
   const group = await createGroup(request);
   await login(page);
-  await page.locator(".group-item", { hasText: group.name }).hover();
+  await page.getByRole("button", { name: "群聊管理" }).click();
   await page.getByRole("button", { name: `删除群组 ${group.name}` }).click();
   const dialog = page.getByRole("dialog", { name: "删除群组" });
   await expect(dialog).toBeVisible();
   await page.getByRole("button", { name: "取消", exact: true }).click();
   await expect(dialog).toHaveCount(0);
   await expect(page.locator(".group-item", { hasText: group.name })).toBeVisible();
-  await page.locator(".group-item", { hasText: group.name }).hover();
   await page.getByRole("button", { name: `删除群组 ${group.name}` }).click();
   await dialog.getByRole("button", { name: "删除", exact: true }).click();
   await expect(page.locator(".group-item", { hasText: group.name })).toHaveCount(0);
