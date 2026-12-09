@@ -44,6 +44,9 @@ AgentRoom 是一个独立的“人类 + 多个 AI Agent”协作房间：
 | 插件状态         | `@room/dsh-plugin` 已安装、enabled、online                         |
 | 插件设置入口     | DSH 侧边栏 **Plugins → Agent Room → 详情页**                       |
 
+live server 已由 systemd 托管（`agent-room.service`，`EnvironmentFile=/etc/agent-room.env`，开机自启、崩溃自动重启），
+不再依赖某个 Agent 会话的作业进程。日常用 `systemctl {status,restart} agent-room`；前台命令仅用于临时调试：
+
 live server 启动命令（开发/验收用）：
 
 ```bash
