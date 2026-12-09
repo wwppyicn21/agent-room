@@ -440,6 +440,9 @@ export function App() {
             notify={notify}
             onError={onError}
             onDebug={() => setView("diagnostics")}
+            onGroupChanged={() => {
+              void loadGroups().catch(onError);
+            }}
           />
         ) : (
           <>

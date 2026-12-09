@@ -4,6 +4,8 @@ import { RealtimeClient } from "../realtime";
 import { mergeMessages, removeById } from "../state";
 import { Avatar, Button, ConfirmDialog, Empty } from "../ui";
 import { formatTime } from "../format";
+import { GroupSettingsDialog } from "./GroupSettingsDialog";
+import { MateRail } from "./MateRail";
 import { MemberRail } from "./MemberRail";
 
 function payloadObject(value: unknown): Record<string, unknown> {
@@ -29,9 +31,18 @@ interface ChatViewProps {
   notify: (message: string) => void;
   onError: (error: unknown) => void;
   onDebug: () => void;
+  onGroupChanged: () => void;
 }
 
-export function ChatView({ api, me, group, notify, onError, onDebug }: ChatViewProps) {
+export function ChatView({
+  api,
+  me,
+  group,
+  notify,
+  onError,
+  onDebug,
+  onGroupChanged,
+}: ChatViewProps) {
   const [messages, setMessages] = useState<Message[]>([]);
   const [members, setMembers] = useState<Member[]>([]);
   const [presence, setPresence] = useState<Set<string>>(new Set());
@@ -41,7 +52,8 @@ export function ChatView({ api, me, group, notify, onError, onDebug }: ChatViewP
   const [sending, setSending] = useState(false);
   const [state, setState] = useState<"connecting" | "open" | "closed">("connecting");
   const [connectionError, setConnectionError] = useState<string | null>(null);
-  const [railOpen, setRailOpen] = useState(() => localStorage.getItem(RAIL_STORAGE_KEY) !== "0");
+  const [railOpen, setRailOpen] = useState(() => localStorage.getItem(RAIL_STORAGE_KEY) === "1");
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [eventCursor, setEventCursor] = useState<number | null>(null);
   const [olderCursor, setOlderCursor] = useState<number | null>(null);
   const onErrorRef = useRef(onError);
@@ -264,50 +276,22 @@ export function ChatView({ api, me, group, notify, onError, onDebug }: ChatViewP
             {state === "open" ? "实时已连接" : "连接中…"}
           </span>
           <button
-            className={`btn btn-ghost rail-toggle ${railOpen ? "active" : ""}`}
+            className="icon-button channel-settings"
             type="button"
-            aria-pressed={railOpen}
-            title={railOpen ? "收起成员栏" : "打开成员栏"}
-            onClick={() => {
-              setRailOpen((current) => {
-                const next = !current;
-                localStorage.setItem(RAIL_STORAGE_KEY, next ? "1" : "0");
-                return next;
-              });
-            }}
+            title="群组设置"
+            aria-label="群组设置"
+            onClick={() => setSettingsOpen(true)}
           >
-            <svg
-              className="rail-toggle-icon"
-              viewBox="0 0 16 16"
-              width="13"
-              height="13"
-              aria-hidden="true"
-            >
-              <circle cx="5.5" cy="5" r="2.4" fill="none" stroke="currentColor" strokeWidth="1.3" />
+            <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+              <circle cx="8" cy="8" r="2.3" fill="none" stroke="currentColor" strokeWidth="1.3" />
               <path
-                d="M1.5 13.2c0-2.1 1.8-3.4 4-3.4s4 1.3 4 3.4"
+                d="M8 1.6v1.7M8 12.7v1.7M1.6 8h1.7M12.7 8h1.7M3.5 3.5l1.2 1.2M11.3 11.3l1.2 1.2M12.5 3.5l-1.2 1.2M4.7 11.3l-1.2 1.2"
                 fill="none"
                 stroke="currentColor"
                 strokeWidth="1.3"
                 strokeLinecap="round"
               />
-              <circle
-                cx="11.3"
-                cy="5.6"
-                r="1.9"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.2"
-              />
-              <path
-                d="M10.4 9.6c2.2-.2 4 1.1 4.1 3.2"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.2"
-                strokeLinecap="round"
-              />
             </svg>
-            成员 {members.length > 0 ? members.length : ""}
           </button>
           <button className="btn btn-ghost" type="button" onClick={onDebug}>
             Debug
@@ -371,7 +355,10 @@ export function ChatView({ api, me, group, notify, onError, onDebug }: ChatViewP
                     ? "system"
                     : "user";
               return (
-                <article key={message.id} className={`message ${message.senderType}`}>
+                <article
+                  key={message.id}
+                  className={`message ${message.senderType}${message.senderId === me.id ? " mine" : ""}`}
+                >
                   <Avatar
                     name={senderName}
                     kind={kind}
@@ -482,8 +469,65 @@ export function ChatView({ api, me, group, notify, onError, onDebug }: ChatViewP
               localStorage.setItem(RAIL_STORAGE_KEY, "0");
             }}
           />
-        ) : null}
+        ) : (
+          <MateRail
+            members={members}
+            presence={presence}
+            expanded={false}
+            onToggle={() => {
+              setRailOpen(true);
+              localStorage.setItem(RAIL_STORAGE_KEY, "1");
+            }}
+          />
+        )}
       </div>
+      <div className="presence-bar" role="status" aria-label="在线成员">
+        <span className="presence-leading">频道</span>
+        <div className="presence-chips">
+          {members.map((member) => {
+            const online =
+              member.memberType === "agent"
+                ? presence.has(member.memberId) || member.online === true
+                : true;
+            return (
+              <span
+                key={`${member.memberType}-${member.memberId}`}
+                className={`presence-chip ${online ? "" : "offline"}`}
+              >
+                <span className={`dot ${online ? "online" : "off"}`} />
+                {member.displayName}
+                <span className="presence-kind">
+                  {member.memberType === "agent" ? "agent" : "成员"}
+                </span>
+              </span>
+            );
+          })}
+          <span className="quota-slot">额度 · 预留</span>
+        </div>
+        <button
+          type="button"
+          className="presence-rail-toggle"
+          onClick={() => {
+            const next = !railOpen;
+            setRailOpen(next);
+            localStorage.setItem(RAIL_STORAGE_KEY, next ? "1" : "0");
+          }}
+        >
+          {railOpen ? "收起成员" : "全部成员"}
+        </button>
+      </div>
+      {settingsOpen && (
+        <GroupSettingsDialog
+          api={api}
+          group={group}
+          ownerName={
+            members.find((member) => member.memberRole === "owner")?.displayName ?? me.displayName
+          }
+          onClose={() => setSettingsOpen(false)}
+          onSaved={onGroupChanged}
+          onError={onError}
+        />
+      )}
       <ConfirmDialog
         open={deleteTarget !== null}
         title="删除这条消息？"

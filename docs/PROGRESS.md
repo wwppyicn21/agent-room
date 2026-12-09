@@ -1565,3 +1565,15 @@ supported`；profile 本身带 `yaml`，插件 `dependencies` 也声明了 `yaml
 - 验证：`pnpm test`（58 files / 387 tests）、`pnpm typecheck`、`pnpm lint`、`pnpm format:check`、
   `pnpm --filter @room/web build`；8787 实测 `PATCH` 归档 → 发消息 403 → 恢复；
   Playwright 1440×900 截图确认右栏、管理模式与归档态。
+
+## 2026-12-09：Web——借鉴 BotHouse 的深色频道页重构
+
+参考 `zuiho-kai/bothouse` 的频道页（本地跑起 `lib/standalone` 预览后对照截图）：
+
+- 主题：暖黑底（`#0a0a0c`）+ 橙色强调（`#f27a3c`）、12–16px 圆角、Inter/中文字体栈；
+  用户消息右对齐浅蓝气泡，Agent 消息左对齐深色卡片，系统消息居中。
+- 右侧成员：常驻 64px 头像窄栏（在线优先、悬停显示名字），展开为完整成员面板；
+  频道设置按钮进入弹窗，含“基本”页（改名/说明）与预留的“派活 / 工作区”页签。
+- 底部状态栏：在线点 + 成员名 + 角色；额度位保留占位（“额度 · 预留”）。
+- 验证：`pnpm test`（58 files / 387 tests）、lint / typecheck / format:check / web build；
+  Playwright 1440×900 截图确认窄栏、展开栏、设置弹窗与消息气泡。
