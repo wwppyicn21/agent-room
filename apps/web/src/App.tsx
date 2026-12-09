@@ -335,61 +335,66 @@ export function App() {
               </button>
             </div>
             <div className="group-list">
-              {groups.map((item) => (
-                <div
-                  key={item.id}
-                  className={`group-item ${item.id === groupId ? "active" : ""} ${
-                    item.status === "archived" ? "archived" : ""
-                  } ${manageGroups ? "managing" : ""}`}
-                >
-                  <button
-                    className="group-select"
-                    onClick={() => {
-                      setGroupId(item.id);
-                      setView("chat");
-                      localStorage.setItem(STORAGE_GROUP, item.id);
-                    }}
+              {groups
+                .filter((item) => item.status !== "archived")
+                .map((item) => (
+                  <div
+                    key={item.id}
+                    className={`group-item ${item.id === groupId ? "active" : ""} ${
+                      item.status === "archived" ? "archived" : ""
+                    } ${manageGroups ? "managing" : ""}`}
                   >
-                    <span className="hash" aria-hidden="true">
-                      #
-                    </span>
-                    <span className="group-text">
-                      <span className="name">{item.name}</span>
-                      <span className="sub">
-                        {item.memberRole ?? item.participationMode} · {item.status}
+                    <button
+                      className="group-select"
+                      onClick={() => {
+                        setGroupId(item.id);
+                        setView("chat");
+                        localStorage.setItem(STORAGE_GROUP, item.id);
+                      }}
+                    >
+                      <span className="hash" aria-hidden="true">
+                        #
                       </span>
-                    </span>
-                  </button>
-                  {manageGroups ? (
-                    <div className="group-manage">
-                      <button
-                        className="group-action"
-                        title={item.status === "archived" ? "恢复群组" : "归档群组"}
-                        onClick={(event) => {
-                          event.stopPropagation();
-                          void toggleGroupArchive(item);
-                        }}
-                      >
-                        {item.status === "archived" ? "恢复" : "归档"}
-                      </button>
-                      {canDeleteGroup(item) ? (
+                      <span className="group-text">
+                        <span className="name">{item.name}</span>
+                        <span className="sub">
+                          {item.memberRole ?? item.participationMode} · {item.status}
+                        </span>
+                      </span>
+                    </button>
+                    {manageGroups ? (
+                      <div className="group-manage">
                         <button
-                          className="group-action danger"
-                          title="删除群组"
-                          aria-label={`删除群组 ${item.name}`}
+                          className="group-action"
+                          title={item.status === "archived" ? "恢复群组" : "归档群组"}
                           onClick={(event) => {
                             event.stopPropagation();
-                            setDeleteTarget(item);
+                            void toggleGroupArchive(item);
                           }}
                         >
-                          删除
+                          {item.status === "archived" ? "恢复" : "归档"}
                         </button>
-                      ) : null}
-                    </div>
-                  ) : null}
-                </div>
-              ))}
+                        {canDeleteGroup(item) ? (
+                          <button
+                            className="group-action danger"
+                            title="删除群组"
+                            aria-label={`删除群组 ${item.name}`}
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              setDeleteTarget(item);
+                            }}
+                          >
+                            删除
+                          </button>
+                        ) : null}
+                      </div>
+                    ) : null}
+                  </div>
+                ))}
               {groups.length === 0 && <p className="muted small">还没有群组</p>}
+              {groups.length > 0 && groups.every((item) => item.status === "archived") && (
+                <p className="muted small">群组都已归档，去「设置 → 归档会话」恢复。</p>
+              )}
             </div>
             <form
               className="new-group"
@@ -488,6 +493,12 @@ export function App() {
                 <SettingsView
                   api={api}
                   group={group}
+                  archivedGroups={groups.filter((item) => item.status === "archived")}
+                  onOpenGroup={(id) => {
+                    setGroupId(id);
+                    setView("chat");
+                    localStorage.setItem(STORAGE_GROUP, id);
+                  }}
                   onUpdated={() => void loadGroups()}
                   onError={onError}
                   notify={notify}

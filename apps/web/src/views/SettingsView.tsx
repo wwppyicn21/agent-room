@@ -6,12 +6,16 @@ import { formatTime } from "../format";
 export function SettingsView({
   api,
   group,
+  archivedGroups,
+  onOpenGroup,
   onUpdated,
   onError,
   notify,
 }: {
   api: ApiClient;
   group: Group;
+  archivedGroups: Group[];
+  onOpenGroup: (id: string) => void;
   onUpdated: () => void;
   onError: (error: unknown) => void;
   notify: (message: string) => void;
@@ -83,8 +87,45 @@ export function SettingsView({
     }
   };
 
+  const restore = async (item: Group) => {
+    try {
+      await api.updateGroup(item.id, { status: "active" });
+      notify(`已恢复「${item.name}」`);
+      onUpdated();
+    } catch (error) {
+      onError(error);
+    }
+  };
+
   return (
     <div className="grid-2">
+      <Card title={`归档会话${archivedGroups.length > 0 ? ` · ${archivedGroups.length}` : ""}`}>
+        <p className="muted small">归档的会话不会出现在左侧列表，仍可只读打开或恢复。</p>
+        <div className="list">
+          {archivedGroups.map((item) => (
+            <div key={item.id} className="list-row">
+              <div>
+                <div>{item.name}</div>
+                <div className="muted small">
+                  {formatTime(item.updatedAt)} · {item.memberRole ?? item.participationMode}
+                </div>
+              </div>
+              <div className="row compact">
+                <Button onClick={() => onOpenGroup(item.id)}>打开</Button>
+                <Button
+                  variant="primary"
+                  onClick={() => {
+                    void restore(item);
+                  }}
+                >
+                  恢复
+                </Button>
+              </div>
+            </div>
+          ))}
+          {archivedGroups.length === 0 && <Empty>没有归档的会话</Empty>}
+        </div>
+      </Card>
       <Card title="群组设置">
         <Field label="名称">
           <TextInput value={name} onChange={(event) => setName(event.target.value)} />
@@ -142,7 +183,11 @@ export function SettingsView({
             />
           </Field>
         </div>
-        <Button variant="primary" disabled={busy} onClick={() => void save()}>
+        <Button
+          variant="primary"
+          disabled={busy || group.status === "archived"}
+          onClick={() => void save()}
+        >
           保存
         </Button>
       </Card>

@@ -254,23 +254,6 @@ export function ChatView({
           </div>
         </div>
         <div className="channel-actions">
-          <label className="agent-picker">
-            <span>Default Agent</span>
-            <select
-              className="input"
-              value=""
-              onChange={(event) => {
-                if (event.target.value) insertMention(event.target.value);
-              }}
-            >
-              <option value="">选择要 @ 的 Agent</option>
-              {onlineAgents.map((member) => (
-                <option key={member.memberId} value={member.displayName}>
-                  {member.displayName}
-                </option>
-              ))}
-            </select>
-          </label>
           <span className={`live-pill ${state}`} title={connectionError ?? undefined}>
             <span className={`dot ${state === "open" ? "online" : "off"}`} />
             {state === "open" ? "实时已连接" : "连接中…"}
@@ -300,7 +283,7 @@ export function ChatView({
       </div>
       {group.status === "archived" && (
         <div className="chat-archived">
-          该群组已归档，只能浏览历史消息；在左侧「群聊管理」（⚙）中恢复后才能继续发言。
+          该群组已归档，只能浏览历史消息；在「设置 → 归档会话」中恢复后才能继续发言。
         </div>
       )}
       <div className="chat-body">

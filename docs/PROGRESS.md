@@ -1577,3 +1577,12 @@ supported`；profile 本身带 `yaml`，插件 `dependencies` 也声明了 `yaml
 - 底部状态栏：在线点 + 成员名 + 角色；额度位保留占位（“额度 · 预留”）。
 - 验证：`pnpm test`（58 files / 387 tests）、lint / typecheck / format:check / web build；
   Playwright 1440×900 截图确认窄栏、展开栏、设置弹窗与消息气泡。
+
+## 2026-12-09：Web——去掉重复的 Default Agent，归档会话移入设置
+
+- 聊天顶栏删除 `DEFAULT AGENT / 选择要 @ 的 Agent`（与输入框上方快捷 @ 重复），只保留快捷按钮。
+- 左侧频道列表只显示 `active` 群；全部归档时提示去「设置 → 归档会话」。
+- `SettingsView` 新增「归档会话」卡片：列出归档群（时间/角色），支持只读「打开」与「恢复」；
+  恢复走 `PATCH /api/v1/groups/:id {status:"active"}`，成功后刷新列表并提示。
+- 归档聊天顶部横幅同步改为指向「设置 → 归档会话」。
+- 验证：typecheck / lint / web build；Playwright 截图确认列表仅剩 active、设置内打开与恢复流程。

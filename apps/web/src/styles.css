@@ -2958,3 +2958,8 @@ select.input {
   color: #7d7d86;
   font-size: 13px;
 }
+
+.list-row .row.compact {
+  gap: 6px;
+  flex-wrap: nowrap;
+}

@@ -512,6 +512,7 @@ export class ApiClient {
     body: {
       name?: string;
       description?: string | null;
+      status?: Group["status"];
       settings?: {
         participationMode: Group["participationMode"];
         allowAgentMessages: boolean;
