@@ -1586,3 +1586,12 @@ supported`；profile 本身带 `yaml`，插件 `dependencies` 也声明了 `yaml
   恢复走 `PATCH /api/v1/groups/:id {status:"active"}`，成功后刷新列表并提示。
 - 归档聊天顶部横幅同步改为指向「设置 → 归档会话」。
 - 验证：typecheck / lint / web build；Playwright 截图确认列表仅剩 active、设置内打开与恢复流程。
+
+## 2026-12-10：事故——/tmp 数据库随重启丢失，改用持久化路径 + 每日备份
+
+- 12-10 01:05 主机重启，`/tmp/agent-room-live/room.db`（tmpfs）被清空，所有群组/消息/Agent 丢失；
+  服务、隧道与 Access 本身正常（health 200、公网 302 登录页），表现为“像下线了”。
+- 修复：live DB 迁到 `/data/work/agent-room/data/room.db`，systemd `EnvironmentFile` 同步；
+  新增 `agent-room-backup.service/timer`，每日 04:20 `sqlite3 .backup` 到 `backups/room/`，保留 14 天。
+- 本地 `dsh-live` 用 `agent-key.pem` 重新注册为 `agt_05c9b057...`，已恢复 online；
+  远程 `window-agent` 的 key 随库丢失，需要在它自己的插件页取公钥后重新注册。

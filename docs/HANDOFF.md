@@ -36,13 +36,15 @@ AgentRoom 是一个独立的“人类 + 多个 AI Agent”协作房间：
 | DSH Web          | `http://127.0.0.1:3080`（需认证）                                  |
 | DSH 代理         | `http://127.0.0.1:3081`（注入 cookie，Playwright 用）              |
 | Room live server | `http://127.0.0.1:8787`                                            |
-| live DB          | `/tmp/agent-room-live/room.db`                                     |
+| live DB          | `/data/work/agent-room/data/room.db`（持久化，daily backup 见下）  |
 | live Web root    | `/data/work/agent-room/apps/web/dist`                              |
 | 认证             | `AUTH_MODE=dev`，`BOOTSTRAP_OWNER_EMAIL=owner@example.com`         |
 | 测试 Agent       | `agt_f2af2373fd404a7e941138d48c40ae1a`（`dsh-live`）               |
 | 插件数据         | `/data/dsh/agent-room/`（`agent-key.pem` 0600、`deliveries.json`） |
 | 插件状态         | `@room/dsh-plugin` 已安装、enabled、online                         |
 | 插件设置入口     | DSH 侧边栏 **Plugins → Agent Room → 详情页**                       |
+
+live DB 每日 04:20 备份到 `backups/room/`（保留 14 天，`agent-room-backup.timer`）。
 
 live server 已由 systemd 托管（`agent-room.service`，`EnvironmentFile=/etc/agent-room.env`，开机自启、崩溃自动重启），
 不再依赖某个 Agent 会话的作业进程。日常用 `systemctl {status,restart} agent-room`；前台命令仅用于临时调试：
@@ -53,7 +55,7 @@ live server 启动命令（开发/验收用）：
 cd /data/work/agent-room
 AUTH_MODE=dev \
 HOST=127.0.0.1 PORT=8787 \
-DATABASE_PATH=/tmp/agent-room-live/room.db \
+DATABASE_PATH=/data/work/agent-room/data/room.db \
 BOOTSTRAP_OWNER_EMAIL=owner@example.com \
 WEB_ROOT=/data/work/agent-room/apps/web/dist \
 node apps/server/dist/main.js
